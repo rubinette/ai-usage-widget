@@ -247,7 +247,8 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 ## 修改
 
 - 版面都在 `ios/Claude Token 用量.js`，每一頁是一個函式：`usagePage`、`funPage`、`morePage`、`statusPage`、`petPage`、`limitsPage`、`calendarPage`、`insightPage`、`speedPage`，鎖定畫面是 `lockPage`。
-  大尺寸用 `BIG` 與 `S(小, 大)` 切換字級；`contentWidth()` 依 iPhone 寬度算內容寬（內容超過實際寬度時，iOS 會把整列字縮小）。
+  大尺寸用 `BIG` 與 `S(小, 大)` 切換字級；`contentWidth(family)` 從 `WIDGET_WIDTHS`（Apple 公布的各機型小工具寬度）算內容寬；固定寬度的列超過它，左右兩邊就會被邊框切掉。
+  表上沒有的新機型，在小工具的 Parameter 填「尺規」，讀出實際寬度後加一列。
 - 資料欄位在 Mac 的 `export_usage.py` 最後組成 `summary`；加欄位後小工具才讀得到。
 - 預覽：不用 iPhone 也能看版面。
 
@@ -258,7 +259,8 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 
   用瀏覽器開 `http://127.0.0.1:8765/?data=sample.json`（示範資料），一次看 10 頁 × 3 尺寸（加 `&lock=1` 看鎖定畫面）；
   `&pages=狀態,寵物` 只看指定頁；`&pages=寵物&only=large&shot=1` 只畫一個小工具（README 的圖就是這樣截的）。想看自己的資料，把 iCloud 的 `claude-usage.json` 複製到 `tools/preview/`，網址拿掉 `?data=sample.json`。
-  超出邊框的會標紅框。預覽器的尺寸是在 402pt 寬的 iPhone 量的（中、大 360pt 寬，大尺寸 359pt 高），
+  內容比小工具寬或高的會標紅框。預覽器的尺寸預設是在 402pt 寬的 iPhone 量的（中、大 360pt 寬，大尺寸 359pt 高），
+  加 `&screen=393x852` 換成其他 iPhone（尺寸取自 Apple 的規格表）；
   實機字寬會略有差異，最後以手機為準。
 - 改完把 `.js` 覆蓋到 iCloud 的 Scriptable 資料夾（或貼進 Scriptable），在 Scriptable 裡執行一次即生效。
 

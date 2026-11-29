@@ -84,6 +84,7 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 | 小工具顯示「暫時讀不到用量資料」 | `bash doctor.sh`；通常是 claude-usage.json 還沒產生或 iCloud 還沒同步 |
 | 小工具右上角時間變橘色 | 超過 90 分鐘沒更新：Mac 睡著、關機，或 iCloud 延遲 |
 | 額度頁「這次沒讀到額度」 | 沒有登入訂閱方案的 `claude` CLI；請使用者在終端機執行 `claude` 登入一次 |
+| 小工具左右兩邊被邊框切掉 | 機型不在 `ios/Claude Token 用量.js` 的 `WIDGET_WIDTHS`：請使用者在小工具的 Parameter 填「尺規」並截圖（摺疊機摺起來、打開各一張）。小工具寬度＝截圖上的像素寬 ÷ 螢幕倍率；尺上方那行是程式看到的螢幕尺寸，用它當表的鍵 |
 | 「狀態」「寵物」頁是空的 | 只用終端機 CLI、沒用 Claude Desktop 時正常 |
 | 通知沒跳出來 | Scriptable 開在前景時 iOS 不跳橫幅（測試通知已改成 5 秒後送出）；開著專注模式時通知會收進「專注模式期間」，請使用者把 Scriptable 加進該專注模式允許的 App。設定頁「查看已排定與已送出的通知」可確認有沒有排上 |
 | 要移除 | `bash uninstall.sh`，再請使用者在 iPhone 刪掉小工具與腳本 |
@@ -103,4 +104,4 @@ cd tools/preview && python3 -m http.server 8765   # 開 http://127.0.0.1:8765/?d
 ```
 
 部署：把 `.js` 複製到 `~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents/` 與 `~/.claude/token-usage/`，
-請使用者在 Scriptable 執行一次。內容寬度不要超過 `contentWidth()`，否則 iOS 會把整列文字縮小。
+請使用者在 Scriptable 執行一次。內容寬度不要超過 `contentWidth(family)`，否則左右兩邊會被邊框切掉。預覽加 `&screen=393x852` 等參數檢查其他 iPhone 尺寸。

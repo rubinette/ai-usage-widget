@@ -3,7 +3,7 @@
 <title>widget preview</title>
 <style>
   body { margin: 0; padding: 16px; background: #6b6158; font-family: -apple-system, "PingFang TC", sans-serif; }
-  .grid { display: grid; grid-template-columns: 169px 360px 360px; gap: 18px; align-items: start; }
+  .grid { display: grid; grid-template-columns: repeat(3, max-content); gap: 18px; align-items: start; }
   .cell { display: flex; flex-direction: column; gap: 4px; }
   .cap { color: #fff; font-size: 11px; }
   .widget { border-radius: 22px; overflow: hidden; position: relative; box-sizing: border-box; display: flex; flex-direction: column; }
@@ -21,7 +21,15 @@
 </style>
 <div class="grid" id="grid"></div>
 <script type="module">
-const SIZES = { small: [169, 169], medium: [360, 169], large: [360, 359],
+// ?screen=393x852 previews another iPhone. Widget sizes [small, medium width, medium height, large height] come
+// from Apple's HIG; the 402 pt iPhone (the default) was measured on a device.
+const SCREEN = new URLSearchParams(location.search).get("screen") || "402x874";
+const PHONES = { "320x568": [141, 292, 141, 311], "375x667": [148, 321, 148, 324], "375x812": [155, 329, 155, 345],
+  "390x844": [158, 338, 158, 354], "393x852": [158, 338, 158, 354], "402x874": [169, 360, 169, 359],
+  "414x736": [159, 348, 157, 357], "414x896": [169, 360, 169, 379], "430x932": [170, 364, 170, 382],
+  "466x678": [158, 340, 158, 340], "669x951": [158, 340, 158, 340] };  // iPhone Duo folded and unfolded: measured
+const [SMALL, MW, MH, LH] = PHONES[SCREEN];
+const SIZES = { small: [SMALL, SMALL], medium: [MW, MH], large: [MW, LH],
   // Lock screen (iPhone 402 pt): approximate.
   accessoryCircular: [72, 72], accessoryRectangular: [172, 76], accessoryInline: [240, 22] };  // measured on the iPhone (402 pt wide)
 const hex = (h, a) => { h = h.replace("#", ""); const n = parseInt(h, 16);
@@ -143,8 +151,8 @@ window.FileManager = { iCloud: () => ({ documentsDirectory: () => "/d", joinPath
     readString: p => p.endsWith("settings.json") ? JSON.stringify({ theme: new URLSearchParams(location.search).get("theme") || "default",
       transparent: !!new URLSearchParams(location.search).get("transparent") }) : p.endsWith("state.json") ? "{}" : data }),
   local: () => ({ cacheDirectory: () => "/c", joinPath: (a, b) => a + "/" + b, fileExists: () => false, readString: () => null, writeString() {} }) };
-window.Device = { screenSize: () => new Size(402, 874) };
-window.Script = { setWidget(w) { window.__w = w; }, complete() {} };
+window.Device = { screenSize: () => new Size(...SCREEN.split("x").map(Number)), isPad: () => false, isPhone: () => true };
+window.Script = { name: () => "Claude Token 用量", setWidget(w) { window.__w = w; }, complete() {} };
 const blob = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
 const pages = (new URLSearchParams(location.search).get("pages") || ",趣味,更多,狀態,寵物,額度").split(",");
 // ?only=small|medium|large&shot=1: one widget, no caption (for README images).
@@ -174,6 +182,11 @@ for (const p of pages) for (const fam of fams) {
   el.appendChild(inner); cell.append(cap, el); document.getElementById("grid").appendChild(cell);
   if (Q.get("shot")) cap.style.display = "none";
   shrink(inner);
+  // A row wider than the content area: on the phone it spills past the padding and the widget's edges cut it off.
+  const box = inner.getBoundingClientRect(), [, pr, , pl] = w.pad || [16, 16, 16, 16];
+  const wide = Math.max(0, ...[...inner.querySelectorAll("*")].map(c => { const b = c.getBoundingClientRect();
+    return Math.max(b.right - (box.right - pr), box.left + pl - b.left); }));
+  if (!Q.get("shot") && wide > 0.5) { el.classList.add("over"); cap.textContent += "  ⚠ 寬了 " + Math.round(wide) + "px"; }
   const kids = [...inner.children].reduce((a, c) => a + c.getBoundingClientRect().height, 0);
   if (!Q.get("shot") && (inner.scrollHeight > H + 1 || kids > H - (w.pad ? w.pad[0] + w.pad[2] : 32) + 1)) { el.classList.add("over"); cap.textContent += "  ⚠ 超出 " + Math.round(Math.max(inner.scrollHeight - H, kids - H + 24)) + "px"; }
 }

@@ -26,7 +26,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.28.1";
+const VERSION = "2026.11.29";
 const REPO = "zeuikli/claude-usage-widget";
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-state.json");
@@ -122,12 +122,62 @@ function label(stack, text, size, color, weight) {
   return t;
 }
 
-// Content width inside a medium/large widget (padding 14 on each side). Measured on a 402 pt iPhone:
-// medium and large widgets are 360 pt wide, so 332 pt of content; a wider fixed-size row makes iOS
-// shrink every text in it.
-function contentWidth() {
-  const sw = Math.min(Device.screenSize().width, Device.screenSize().height);
-  return Math.round(sw * 0.895) - 28;
+// Widget width in pt by screen size (portrait, pt): [screen width, screen height, small, medium and large].
+// From Apple's HIG widget specifications; on iPad, the canvas iPadOS lays the widget out on before scaling it.
+// Not in the HIG table, so measured on a device: the 402 pt iPhone, and the iPhone Duo folded (466×678) and
+// unfolded (669×951), whose medium and large widgets are 340 pt wide in both states. Its small width is the
+// medium widget's 158 pt height, since a small widget is as tall as a medium one.
+const WIDGET_WIDTHS = {
+  phone: [[320, 568, 141, 292], [360, 780, 155, 329], [375, 667, 148, 321], [375, 812, 155, 329],
+    [390, 844, 158, 338], [393, 852, 158, 338], [402, 874, 169, 360], [414, 736, 159, 348],
+    [414, 896, 169, 360], [428, 926, 170, 364], [430, 932, 170, 364], [466, 678, 158, 340], [669, 951, 158, 340]],
+  pad: [[744, 1133, 141, 305.5], [768, 1024, 141, 305.5], [810, 1080, 146, 320.5], [820, 1180, 155, 342],
+    [834, 1112, 150, 327.5], [834, 1194, 155, 342], [954, 1373, 162, 350], [970, 1389, 162, 350],
+    [1024, 1366, 170, 378.5], [1192, 1590, 188, 412]],
+};
+// Content width: the widget's width minus 14 pt of padding on each side. A fixed-size row wider than that
+// runs past both edges of the widget and is cut off. A screen missing from the table (a newer model) takes
+// the row of the widest listed screen no wider than it. That is a guess, so measure the model and add a row.
+function contentWidth(family) {
+  const s = Device.screenSize(), sw = Math.min(s.width, s.height), sh = Math.max(s.width, s.height);
+  const rows = WIDGET_WIDTHS[Device.isPad() ? "pad" : "phone"];
+  const row = rows.find(r => r[0] === sw && r[1] === sh)
+    || rows.filter(r => r[0] <= sw).sort((a, b) => b[0] - a[0] || a[3] - b[3])[0] || rows[0];
+  return Math.floor(family === "small" ? row[2] : row[3]) - 28;
+}
+// Parameter 「尺規」 measures a model missing from the table. The ruler is wider than any iPhone widget and roughly
+// centred, so both edges cut it. Each number sits inward of its tick and reads the width if the ruler were centred;
+// on the iPhone Duo it sat 4 pt off centre (332 left, 349 right for a 340 pt widget), so average the two sides.
+// A screenshot is exact: the widget's width in pixels over the screen scale. A drawn image takes the light variant
+// of a dynamic colour, so the ruler brings its own white strip and black ink to stay legible in dark mode.
+function rulerPage(w, d, family) {
+  w.setPadding(10, 0, 10, 0);
+  const W = 720, H = 104, mid = W / 2, dc = newImage(W, H), s = Device.screenSize();
+  const ink = new Color("#000000"), dim = new Color("#555555");
+  dc.setFillColor(new Color("#ffffff"));
+  dc.fillRect(new Rect(0, 0, W, H));
+  const text = (t, y, size, color, bold) => {
+    dc.setFont(bold ? Font.boldSystemFont(size) : Font.systemFont(size));
+    dc.setTextColor(color);
+    dc.setTextAlignedCenter();
+    dc.drawTextInRect(t, new Rect(mid - 150, y, 300, size + 4));
+  };
+  text("螢幕 " + s.width + "×" + s.height + "・" + family, 3, 11, ink, true);
+  text("程式用的寬度 " + (contentWidth(family) + 28) + " pt", 18, 10, ink);
+  text("請讀左右兩邊最外面、完整的數字", 31, 9, dim);
+  dc.setFillColor(ink);
+  dc.setFont(Font.boldSystemFont(8));
+  dc.setTextColor(ink);
+  for (let k = 0; k <= mid; k++) {  // k pt from the centre: an edge here means a widget 2k pt wide
+    if (k % 5 === 0) [mid - k, mid + k].forEach(x => dc.fillRect(new Rect(x - 0.5, 45, 1, k % 10 === 0 ? 12 : 6)));
+    if (k % 5 || k < 50) continue;
+    const y = 59 + (k / 5 % 4) * 11;  // four rows, so neighbouring numbers do not overlap
+    dc.setTextAlignedLeft();
+    dc.drawTextInRect(String(2 * k), new Rect(mid - k, y, 20, 10));
+    dc.setTextAlignedRight();
+    dc.drawTextInRect(String(2 * k), new Rect(mid + k - 20, y, 20, 10));
+  }
+  addImg(w, dc.getImage(), W, H);
 }
 
 function newImage(w, h) {
@@ -597,7 +647,8 @@ function usagePage(w, d, family) {
     label(w, fmt(L.actual), 26, C.text, "round");
     label(w, "快取 " + fmt(L.cache) + "・今天 " + fmt(d.today.actual), 9, C.dim);
     w.addSpacer();
-    addImg(w, bars(d.daily.map(x => x.actual), C.actual, 146, 22), 146, 22);
+    const cw = contentWidth(family);
+    addImg(w, bars(d.daily.map(x => x.actual), C.actual, cw, 22), cw, 22);
     const five = mainLimits(d)[0];
     if (five) {
       w.addSpacer(6);
@@ -606,11 +657,12 @@ function usagePage(w, d, family) {
       label(r, five.label + " ", 9, C.dim);
       label(r, limitPct(five) + "%", 9, limitColor(limitPct(five)), "bold");
       r.addSpacer(5);
-      addImg(r, progress(80, limitPct(five), limitColor(limitPct(five)), 5), 80, 5);
+      const bw = Math.min(80, cw - 56);  // 56 pt holds 「5 小時 100%」 and the gap
+      addImg(r, progress(bw, limitPct(five), limitColor(limitPct(five)), 5), bw, 5);
     }
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   header(w, d, "Claude 用量");
   w.addSpacer(6);
   tiles(w, [
@@ -654,10 +706,11 @@ function funPage(w, d, family) {
     label(r, "快取省下 ", 10, C.dim);
     label(r, saved + "%", 13, C.cache, "round");
     w.addSpacer(4);
-    addImg(w, bars(vals, C.cache, 146, 18, peak), 146, 18);
+    const cw = contentWidth(family);
+    addImg(w, bars(vals, C.cache, cw, 18, peak), cw, 18);
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   header(w, d, "Claude 趣味統計");
   w.addSpacer(6);
   tiles(w, [
@@ -716,7 +769,7 @@ function morePage(w, d, family) {
     label(r, night + "%", 13, C.cache, "round");
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   header(w, d, "Claude 花絮");
   w.addSpacer(6);
   tiles(w, [
@@ -761,7 +814,7 @@ function statusPage(w, d, family) {
     if (five) label(w, five.label + " " + limitPct(five) + "%・" + resetText(five, true), 9, C.dim);
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   header(w, d, "Claude 工作狀態");
   w.addSpacer(6);
   tiles(w, [
@@ -845,7 +898,7 @@ function petPage(w, d, family) {
     }
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   const big = family === "large" ? 112 : 96;
   const row = w.addStack();
   row.centerAlignContent();
@@ -914,12 +967,13 @@ function limitsPage(w, d, family) {
     header(w, d, "額度");
     w.addSpacer(6);
     const r = w.addStack();
+    const rs = Math.min(64, Math.floor((contentWidth(family) - 6) / 2));
     main.slice(0, 2).forEach((x, i) => {
       if (i) r.addSpacer();
       const s = r.addStack();
       s.layoutVertically();
       s.centerAlignContent();
-      addImg(s, ring(64, limitPct(x), limitColor(limitPct(x))), 64, 64);
+      addImg(s, ring(rs, limitPct(x), limitColor(limitPct(x))), rs, rs);
       s.addSpacer(3);
       label(s, x.label, 10, C.text, "bold");
     });
@@ -928,7 +982,7 @@ function limitsPage(w, d, family) {
     if (main[1]) label(w, main[1].label + "：" + resetText(main[1], true), 9, C.dim);
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   header(w, d, "Claude 方案額度");
   w.addSpacer(family === "large" ? 10 : 6);
   const size = family === "large" ? 76 : 62;
@@ -1024,7 +1078,7 @@ function calendarPage(w, d, family) {
   if (family === "small") {
     header(w, d, "日曆");
     w.addSpacer(6);
-    const cw = 146;
+    const cw = contentWidth(family);
     const img = calendarGrid(cal.slice(-84), 12, cw, 2, false);
     addImg(w, img, cw, img.size.height);
     w.addSpacer();
@@ -1035,7 +1089,7 @@ function calendarPage(w, d, family) {
     label(r, "・最長 " + d.best_streak, 10, C.dim);
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   const active = cal.filter(x => x[1] > 0).length;
   header(w, d, "Claude 日曆");
   w.addSpacer(family === "large" ? 10 : 6);
@@ -1216,7 +1270,7 @@ function insightPage(w, d, family) {
     label(r, thinkShare + "%", 13, C.cache, "round");
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   header(w, d, "Claude 洞察");
   w.addSpacer(family === "large" ? 10 : 6);
   tiles(w, [
@@ -1273,7 +1327,7 @@ function speedPage(w, d, family) {
     label(w, "最快：" + modelName(fastest[0]) + " " + tps(fastest[3]), 10, C.text);
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   header(w, d, "Claude 速度");
   w.addSpacer(family === "large" ? 10 : 6);
   if (family === "large") {
@@ -1317,12 +1371,13 @@ function costPage(w, d, family) {
     label(w, usd(total), 26, C.text, "round");
     label(w, "是 $" + plan + " 方案的 " + times + " 倍", 9, C.dim);
     w.addSpacer();
-    addImg(w, bars(vals, C.actual, 146, 22, vals.length - 1), 146, 22);
+    const cw = contentWidth(family);
+    addImg(w, bars(vals, C.actual, cw, 22, vals.length - 1), cw, 22);
     w.addSpacer(4);
     label(w, "今天 " + usd(today) + "・" + priceNote, 9, C.dim);
     return;
   }
-  const cw = contentWidth();
+  const cw = contentWidth(family);
   header(w, d, "Claude 費用（API 估價）");
   w.addSpacer(family === "large" ? 10 : 6);
   tiles(w, [
@@ -1568,6 +1623,7 @@ function pageFromName() {
 }
 function pickPage(param) {
   const p = String(param || "").replace(/\s+/g, "").toLowerCase();
+  if (p.includes("尺規") || p.includes("ruler")) return rulerPage;
   if (p.includes("費用") || p.includes("cost")) return costPage;
   if (p.includes("速度") || p.includes("speed")) return speedPage;
   if (p.includes("洞察") || p.includes("insight")) return insightPage;
