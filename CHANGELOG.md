@@ -1,5 +1,10 @@
 # 更新紀錄
 
+## 2026.11.30
+
+- 檢查更新與一鍵更新改從 fork `rubinette/claude-usage-widget` 下載（原本是 `zeuikli/claude-usage-widget`）。
+  原作者的新版要先合併進這個 fork 的 `main`，小工具才會提示更新。
+
 ## 2026.11.29
 
 - **修正：小工具左右兩邊被邊框切掉**。內容寬度原本用「螢幕寬 × 0.895」推算，這個比例只在 402pt 寬的 iPhone 上量過；
