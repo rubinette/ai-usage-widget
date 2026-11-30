@@ -704,6 +704,12 @@ func copyScripts(e env) error {
 	}
 	for _, page := range pages {
 		c := filepath.Join(e.widget, "Claude Token 用量・"+page+".js")
+		if slices.Contains(e.skipPages, page) {
+			if err := os.Remove(c); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			continue
+		}
 		if old, err := os.ReadFile(c); err == nil && bytes.Equal(old, main) {
 			continue
 		}

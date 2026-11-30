@@ -9,6 +9,8 @@
   沒按之前匯出每次卡 2 分鐘後失敗，`export.log` 會說明；按一次之後，重編過的新版也不必再按（macOS 27.2 實測三個不同版本的執行檔）。
 - 需要 macOS 13 以上（Go 1.27 的最低需求）。`doctor.sh --pre` 改成檢查 macOS 版本與執行檔，不再檢查 `python3`。
 - 定價頁改用系統的 `curl` 下載，執行檔因此小一半（7.7 MB）。
+- `install.sh --no-desktop-pages`：不放「狀態」「寵物」的頁面腳本並刪掉已有的（這兩頁的資料來自 Claude Desktop，只用 CLI 時是空的）。
+- 修正：`--no-heartbeat` 會一併刪掉最後一筆 `heartbeat.json`。原本會留著，小工具因此一直顯示「心跳停了」。
 - `install.sh` 會拿掉執行檔的下載隔離標記（用瀏覽器下載 ZIP 時，macOS 會直接終止沒有公證的執行檔），
   並刪掉舊版複製到 `~/.claude/token-usage/` 的 `export_usage.py`、`heartbeat.py`。更新方式：`git pull` 後重跑 `bash install.sh`。
 - 預覽器仍用 `python3 -m http.server`（任何靜態網頁伺服器都可以），背景服務完全不用 Python。

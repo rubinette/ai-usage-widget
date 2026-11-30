@@ -263,3 +263,26 @@ func read(t *testing.T, p string) []byte {
 	}
 	return b
 }
+
+// TestSkipPages: a skipped page gets no script, and the copy an earlier export wrote is deleted.
+func TestSkipPages(t *testing.T) {
+	e := env{state: t.TempDir(), widget: t.TempDir(), pageScripts: true, skipPages: []string{"狀態", "寵物"}}
+	js := []byte("Script.setWidget(pageFromName())")
+	if err := os.WriteFile(filepath.Join(e.state, widgetScript), js, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.widget, "Claude Token 用量・狀態.js"), js, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyScripts(e); err != nil {
+		t.Fatal(err)
+	}
+	got := files(t, e.widget)
+	want := []string{"Claude Token 用量.js", "Claude Token 用量・日曆.js", "Claude Token 用量・更多.js", "Claude Token 用量・洞察.js",
+		"Claude Token 用量・費用.js", "Claude Token 用量・趣味.js", "Claude Token 用量・速度.js", "Claude Token 用量・額度.js"}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("widget folder = %q, want %q", got, want)
+	}
+}

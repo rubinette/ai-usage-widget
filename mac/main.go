@@ -70,6 +70,7 @@ type env struct {
 	days        int    // how far back the ledger is recounted from transcripts
 	fetchPrices bool
 	pageScripts bool
+	skipPages   []string // pages that get no script of their own (their old copies are deleted)
 }
 
 func exportEnv() (env, error) {
@@ -81,6 +82,9 @@ func exportEnv() (env, error) {
 		widget:      filepath.Join(home, "Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents"),
 		fetchPrices: os.Getenv("USAGE_WIDGET_PRICE_FETCH") != "0",
 		pageScripts: os.Getenv("USAGE_WIDGET_PAGE_SCRIPTS") != "0"}
+	if v := os.Getenv("USAGE_WIDGET_SKIP_PAGES"); v != "" {
+		e.skipPages = strings.Split(v, ",")
+	}
 	if v := os.Getenv("USAGE_DAYS"); v != "" {
 		if e.days, err = strconv.Atoi(v); err != nil {
 			return env{}, fmt.Errorf("USAGE_DAYS: %w", err)

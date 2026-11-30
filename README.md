@@ -213,6 +213,8 @@ bash install.sh
 - `--no-keepawake`：不要讓 Mac 插電時保持清醒。預設會用 `caffeinate -s` 讓 Mac **只在插電時**不睡（螢幕照樣關），以免 Remote Control 斷線；用電池時照常睡眠。
 - `--no-heartbeat`：不要心跳。心跳每分鐘檢查 Claude Desktop 是否開著（沒開會在背景重新打開）、Remote Control 與網路。
   想暫停自動重開，在 `~/.claude/token-usage/` 建一個 `heartbeat.pause` 檔案。
+- `--no-desktop-pages`：不放「狀態」「寵物」兩份頁面腳本，已經放過的也會刪掉。這兩頁的資料來自 Claude Desktop，只用終端機 CLI 時是空的。
+  只用 CLI 的話，三個選項都加：`bash install.sh --no-heartbeat --no-keepawake --no-desktop-pages`。
 
 安裝內容：
 

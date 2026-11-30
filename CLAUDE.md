@@ -41,6 +41,8 @@ bash doctor.sh --pre
 - **插電時讓 Mac 保持清醒**（預設：要）。好處：Remote Control 不會因 Mac 睡著而斷線、資料持續更新；代價：插電時系統不睡（螢幕照常關）。不要就加 `--no-keepawake`。
 - **心跳**（預設：要）。每分鐘檢查 Claude Desktop、Remote Control 與網路，Claude Desktop 被關掉會在背景重新打開。不要就加 `--no-heartbeat`。
   沒裝 Claude Desktop 的使用者建議不要。
+- 只用終端機 CLI、不用 Claude Desktop 的使用者，建議三個都加：`--no-heartbeat --no-keepawake --no-desktop-pages`
+  （最後一個不放「狀態」「寵物」兩頁，它們的資料來自 Desktop）。
 
 ### 3. 安裝
 
@@ -162,7 +164,7 @@ golden test 的 case 格式寫在 `mac/export_test.go` 的 `TestExport` 註解�
 測安裝腳本：`install.sh` 一定會寫 `$HOME/Library/LaunchAgents` 與 Scriptable 資料夾（`CLAUDE_USAGE_HOME` 只換掉 `~/.claude/token-usage`），
 所以要把 `HOME` 換成暫存資料夾：`HOME=$(mktemp -d) SKIP_LAUNCHCTL=1 bash install.sh`。
 
-環境變數：`USAGE_WIDGET_DIR`（輸出資料夾）、`USAGE_DAYS`（帳本回看天數，預設 90）、`USAGE_WIDGET_PRICE_FETCH=0`、`USAGE_WIDGET_PAGE_SCRIPTS=0`；
+環境變數：`USAGE_WIDGET_DIR`（輸出資料夾）、`USAGE_DAYS`（帳本回看天數，預設 90）、`USAGE_WIDGET_PRICE_FETCH=0`、`USAGE_WIDGET_PAGE_SCRIPTS=0`、`USAGE_WIDGET_SKIP_PAGES=狀態,寵物`（`--no-desktop-pages` 寫進 plist 的）；
 `doctor.sh` 可用 `DOCTOR_EXPORT_LABEL`／`DOCTOR_HEARTBEAT_LABEL` 換檢查的服務名稱。
 
 預覽器（不需要 iPhone；只要一個靜態網頁伺服器，有 `python3` 就用下面這行，任何靜態伺服器都可以）：
