@@ -1,5 +1,12 @@
 # 更新紀錄
 
+## 2026.11.30.10
+
+- **精簡 Go 與 iPhone 腳本的重複程式碼（功能與介面不變）**：三個受影響的原始碼檔案合計減少 112 行（2,066 → 1,954 行），`ai-usage.json` 格式與所有小工具畫面完全不變。
+- Mac 端（`mac/summary.go`、`mac/antigravity.go`）：抽出 `dayAgo`、`rangeTotals`、`topCounts`、`calendarSeries`、`bestStreak` 五個共用函式，消滅 Claude 與 Antigravity 彙整邏輯的重複實作，共減少 20 行；`mac/ai-usage-widget` 同步重編。
+- iPhone 端（`ios/AI Token 用量.js`）：移除 `morePage` 的 `wk`、`weekend` 與 `insightPage` 的 `turns` 三個未使用變數；將日期格式器收進 `fmtDate` 與 `hhmm`，圓角矩形繪製收進 `fillRoundRect`，合併 `bars` 與 `labeledBars`、合併 `ring` 與 `monoRing`，以 `progress` 取代 `lockPage` 內嵌進度條，以 `notice` 統一缺資料與未安裝提示，並讓四個大尺寸雙格區塊與更新對話框改用既有的 `tiles` 與 `info`，共減少 92 行。
+- 驗證：`cd mac && go test ./...`（含全部單元測試與 golden test `full`、`fallback`，未更新 golden fixture）、`bash mac/build.sh` 與 `bash mac/build.sh --check` 全部通過。`node --check --input-type=module < "ios/AI Token 用量.js"` 通過。以 Node 腳本比對重構前後 `ios/AI Token 用量.js` 在 54 組情境（11 頁 × 3 尺寸、尺規 3 尺寸、鎖定畫面 3 尺寸含無額度情境、3 種主題、缺資料與過時提示、Siri、App 設定頁）的 widget 樹與 `DrawContext` 繪圖指令，差異 0 行。無頭 Chrome 預覽 `402x874`、`466x678`、`375x812` 各 33 個小工具與鎖定畫面 3 個小工具全數 `title=done`、`over=0`。
+
 ## 2026.11.30.9
 
 - **「Claude 洞察」大尺寸不再超出**：「子代理用的模型」最多列 3 個（原本 4 個）、每列矮 2pt，下方四格的數字從 18pt 改 16pt，區塊間距也縮小一點。原本在 375×667（iPhone SE 2/3、8）超出 4px、320×568 超出 8px；在 iPhone Duo 摺起來（340×340）雖然沒標紅框，區塊之間的間距其實被擠掉了，方塊黏在一起。

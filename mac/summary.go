@@ -47,22 +47,22 @@ type costs struct {
 
 // summary is ai-usage.json, the widget's only input. Tuples are JSON arrays.
 type summary struct {
-	Generated       string                     `json:"generated"`
-	Range           [2]string                  `json:"range"`
-	Last30          totals                     `json:"last30"`
-	Prev30          totals                     `json:"prev30"`
-	Today           totals                     `json:"today"`
-	Daily           []dayUse                   `json:"daily"`
-	Models          [][2]any                   `json:"models"`
-	Costs           costs                      `json:"costs"`
-	Calendar        [][2]any                   `json:"calendar"`
-	BestStreak      int                        `json:"best_streak"`
-	Streak          int                        `json:"streak"`
-	ActiveDays      int                        `json:"active_days"`
-	Lifetime        int64                      `json:"lifetime"` // every ledger day's tokens, cache included
-	Peak            int64                      `json:"peak"`     // the largest one-day sum of those tokens
-	Busiest         dayUse                     `json:"busiest"`
-	Hours           [24][2]int64               `json:"hours"`
+	Generated       string            `json:"generated"`
+	Range           [2]string         `json:"range"`
+	Last30          totals            `json:"last30"`
+	Prev30          totals            `json:"prev30"`
+	Today           totals            `json:"today"`
+	Daily           []dayUse          `json:"daily"`
+	Models          [][2]any          `json:"models"`
+	Costs           costs             `json:"costs"`
+	Calendar        [][2]any          `json:"calendar"`
+	BestStreak      int               `json:"best_streak"`
+	Streak          int               `json:"streak"`
+	ActiveDays      int               `json:"active_days"`
+	Lifetime        int64             `json:"lifetime"` // every ledger day's tokens, cache included
+	Peak            int64             `json:"peak"`     // the largest one-day sum of those tokens
+	Busiest         dayUse            `json:"busiest"`
+	Hours           [24][2]int64      `json:"hours"`
 	Weekdays        [7]int64          `json:"weekdays"`
 	Projects        [][3]any          `json:"projects"`
 	LongestReply    [2]any            `json:"longest_reply"`
@@ -86,22 +86,60 @@ type summary struct {
 // calendarDays is how many days the half-year heat maps show, ending with the newest day.
 const calendarDays = 182
 
-func summarize(e env, s *scan, meta priceMeta) summary {
-	d := func(n int) string { // the local date n days ago
-		y, m, dd := e.now.Date()
-		return time.Date(y, m, dd-n, 12, 0, 0, 0, time.UTC).Format(dateLayout)
-	}
-	total := func(lo, hi string) totals {
-		var t counts
-		for k, r := range s.rows.m {
-			if lo <= k.day && k.day <= hi {
-				for i := range t {
-					t[i] += r[i]
-				}
+func dayAgo(now time.Time, n int) string {
+	y, m, dd := now.Date()
+	return time.Date(y, m, dd-n, 12, 0, 0, 0, time.UTC).Format(dateLayout)
+}
+
+func rangeTotals(rows *ordered[rowKey, counts], lo, hi string) totals {
+	var t counts
+	for k, r := range rows.m {
+		if lo <= k.day && k.day <= hi {
+			for i := range t {
+				t[i] += r[i]
 			}
 		}
-		return totals{t[0], t[1], t[2], t[3], t[4], t[0] + t[1], t[2] + t[3], t.tokens()}
 	}
+	return totals{t[0], t[1], t[2], t[3], t[4], t[0] + t[1], t[2] + t[3], t.tokens()}
+}
+
+func topCounts(o *ordered[string, int64], n int) [][2]any {
+	out := [][2]any{}
+	for _, k := range o.top(n, func(v *int64) float64 { return float64(*v) }) {
+		out = append(out, [2]any{k, *o.m[k]})
+	}
+	return out
+}
+
+func calendarSeries(now time.Time, perDay map[string]int64) [][2]any {
+	out := make([][2]any, 0, calendarDays)
+	for n := calendarDays - 1; n >= 0; n-- {
+		day := dayAgo(now, n)
+		out = append(out, [2]any{day, perDay[day]})
+	}
+	return out
+}
+
+func bestStreak(perDay map[string]int64) int {
+	best, run, prev := 0, 0, time.Time{}
+	for _, day := range slices.Sorted(maps.Keys(perDay)) {
+		if perDay[day] == 0 {
+			continue
+		}
+		cur, _ := time.Parse(dateLayout, day)
+		if !prev.IsZero() && cur.Sub(prev) == 24*time.Hour {
+			run++
+		} else {
+			run = 1
+		}
+		best, prev = max(best, run), cur
+	}
+	return best
+}
+
+func summarize(e env, s *scan, meta priceMeta) summary {
+	d := func(n int) string { return dayAgo(e.now, n) }
+	total := func(lo, hi string) totals { return rangeTotals(&s.rows, lo, hi) }
 	sum := summary{Generated: e.now.Format(secondsLayout), Range: [2]string{d(29), d(0)},
 		Last30: total(d(29), d(0)), Prev30: total(d(59), d(30)), Today: total(d(0), d(0)),
 		Hours: s.hours, Weekdays: s.weekdays, LongestReply: [2]any{s.longestTokens, s.longestDay},
@@ -133,31 +171,14 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 	for _, n := range dayTokens {
 		sum.Peak = max(sum.Peak, n)
 	}
-	sum.Models = [][2]any{}
-	for _, m := range byModel.top(5, func(v *int64) float64 { return float64(*v) }) {
-		sum.Models = append(sum.Models, [2]any{m, *byModel.m[m]})
-	}
+	sum.Models = topCounts(&byModel, 5)
 	for active[d(sum.Streak)] {
 		sum.Streak++
 	}
 	// Half a year of daily actual use for the calendar heat map (the ledger keeps days whose transcripts are gone),
 	// and the longest run of active days ever recorded.
-	for n := calendarDays - 1; n >= 0; n-- {
-		sum.Calendar = append(sum.Calendar, [2]any{d(n), perDay[d(n)]})
-	}
-	run, prev := 0, time.Time{}
-	for _, day := range slices.Sorted(maps.Keys(perDay)) {
-		if perDay[day] == 0 {
-			continue
-		}
-		cur, _ := time.Parse(dateLayout, day)
-		if !prev.IsZero() && cur.Sub(prev) == 24*time.Hour {
-			run++
-		} else {
-			run = 1
-		}
-		sum.BestStreak, prev = max(sum.BestStreak, run), cur
-	}
+	sum.Calendar = calendarSeries(e.now, perDay)
+	sum.BestStreak = bestStreak(perDay)
 
 	// Monthly API-price estimate from the ledger (it outlives the transcripts). The ledger does not split cache writes
 	// by TTL, so they are priced with the last 30 days' share of 1-hour writes.
@@ -205,10 +226,7 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 	if sum.UnpricedModels == nil {
 		sum.UnpricedModels = []string{}
 	}
-	sum.Tools = [][2]any{}
-	for _, t := range s.tools.top(8, func(v *int64) float64 { return float64(*v) }) {
-		sum.Tools = append(sum.Tools, [2]any{t, *s.tools.m[t]})
-	}
+	sum.Tools = topCounts(&s.tools, 8)
 	for _, n := range s.tools.m {
 		sum.ToolCalls += *n
 	}
@@ -241,11 +259,7 @@ func insights(s *scan, w1h, w5m int64) map[string]any {
 	if len(s.compactTokens) > 0 {
 		ins["compact_tokens_median"] = median(s.compactTokens)
 	}
-	subModels := [][2]any{}
-	for _, m := range s.subModels.top(5, func(v *int64) float64 { return float64(*v) }) {
-		subModels = append(subModels, [2]any{m, *s.subModels.m[m]})
-	}
-	ins["sub_models"] = subModels
+	ins["sub_models"] = topCounts(&s.subModels, 5)
 	versions := []any{}
 	if len(s.versions.keys) > 0 {
 		lo, hi := s.versions.keys[0], s.versions.keys[0]

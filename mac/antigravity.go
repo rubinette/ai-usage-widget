@@ -13,10 +13,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 )
 
@@ -149,21 +147,7 @@ func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, 
 }
 
 func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts]) *antigravityUsage {
-	d := func(n int) string {
-		y, m, dd := now.Date()
-		return time.Date(y, m, dd-n, 12, 0, 0, 0, time.UTC).Format(dateLayout)
-	}
-	rangeTotals := func(lo, hi string) totals {
-		var t counts
-		for k, r := range rows.m {
-			if lo <= k.day && k.day <= hi {
-				for i := range t {
-					t[i] += r[i]
-				}
-			}
-		}
-		return totals{t[0], t[1], t[2], t[3], t[4], t[0] + t[1], t[2] + t[3], t.tokens()}
-	}
+	d := func(n int) string { return dayAgo(now, n) }
 
 	perDay := map[string]int64{}
 	var byModel ordered[string, int64]
@@ -191,39 +175,21 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts]) *antigra
 
 	u := &antigravityUsage{
 		Daily:    [][2]any{},
-		Last30:   rangeTotals(min30, max0),
-		Prev30:   rangeTotals(d(59), d(30)),
-		Today:    rangeTotals(max0, max0),
+		Last30:   rangeTotals(rows, min30, max0),
+		Prev30:   rangeTotals(rows, d(59), d(30)),
+		Today:    rangeTotals(rows, max0, max0),
 		Lifetime: lifetime,
 		Peak:     peak,
-		Models:   [][2]any{},
-	}
-	for _, m := range byModel.top(5, func(v *int64) float64 { return float64(*v) }) {
-		u.Models = append(u.Models, [2]any{m, *byModel.m[m]})
+		Models:   topCounts(&byModel, 5),
 	}
 	if !hasUsage {
 		return u
 	}
 
-	for n := calendarDays - 1; n >= 0; n-- {
-		day := d(n)
-		u.Daily = append(u.Daily, [2]any{day, perDay[day]})
-	}
+	u.Daily = calendarSeries(now, perDay)
 	for perDay[d(u.Streak)] > 0 {
 		u.Streak++
 	}
-	run, prev := 0, time.Time{}
-	for _, day := range slices.Sorted(maps.Keys(perDay)) {
-		if perDay[day] == 0 {
-			continue
-		}
-		cur, _ := time.Parse(dateLayout, day)
-		if !prev.IsZero() && cur.Sub(prev) == 24*time.Hour {
-			run++
-		} else {
-			run = 1
-		}
-		u.BestStreak, prev = max(u.BestStreak, run), cur
-	}
+	u.BestStreak = bestStreak(perDay)
 	return u
 }

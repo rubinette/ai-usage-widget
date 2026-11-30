@@ -27,7 +27,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.9";
+const VERSION = "2026.11.30.10";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -102,7 +102,9 @@ function change(cur, prev) {
 function num(n) { return Number(n).toLocaleString("en-US"); }
 function usd(n) { return "$" + Math.round(n).toLocaleString("en-US"); }
 function md(s) { return s.slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/"); }
-function shortTime(iso) { const df = new DateFormatter(); df.dateFormat = "M/d HH:mm"; return df.string(new Date(iso)); }
+function fmtDate(d, format) { const df = new DateFormatter(); df.dateFormat = format; return df.string(d instanceof Date ? d : new Date(d)); }
+function shortTime(iso) { return fmtDate(iso, "M/d HH:mm"); }
+function hhmm(d) { return fmtDate(d, "HH:mm"); }
 function hourName(h) {
   if (h === 0) return "午夜 12 點";
   if (h < 6) return "凌晨 " + h + " 點";
@@ -242,8 +244,7 @@ function ageLabel(stack, d, size) {
   const gen = new Date(d.generated);
   const mins = Math.max(0, Math.round((Date.now() - gen.getTime()) / 60000));
   const color = mins > 90 ? C.warn : C.dim;
-  const clock = () => { const df = new DateFormatter(); df.dateFormat = "HH:mm"; return df.string(gen); };
-  const text = SMALL && mins < 1440 ? clock()
+  const text = SMALL && mins < 1440 ? hhmm(gen)
     : mins < 1 ? "剛剛" : mins < 60 ? mins + " 分鐘前" : mins < 1440 ? Math.floor(mins / 60) + " 小時前" : shortTime(d.generated);
   label(stack, text, size, color);
 }
@@ -275,74 +276,57 @@ function tiles(w, items, width, valueSize) {
   return row;
 }
 
-function oldData(w, title, d, msg) {
-  header(w, d, title);
+function notice(w, d, title, color, head, body, lines = 4) {
+  header(w, d, title, color);
   w.addSpacer(8);
-  label(w, msg || "這份資料還沒有這一頁", 13, C.text, "bold");
-  // Say which copy the phone has, so it is clear the phone is behind (not the Mac).
-  const t = label(w, "手機上的資料是 " + (d ? shortTime(d.generated) : "舊的") + " 產生的，早於這一頁上線。Mac 每 5 分鐘更新；" +
-    "點一下小工具會打開 Scriptable 重新讀取，回到主畫面就會出現。", 10, C.dim);
-  t.lineLimit = 4;
+  label(w, head, 13, C.text, "bold");
+  label(w, body, 10, C.dim).lineLimit = lines;
   w.addSpacer();
+}
+function oldData(w, title, d, msg) {
+  // Say which copy the phone has, so it is clear the phone is behind (not the Mac).
+  notice(w, d, title, C.actual, msg || "這份資料還沒有這一頁",
+    "手機上的資料是 " + (d ? shortTime(d.generated) : "舊的") + " 產生的，早於這一頁上線。Mac 每 5 分鐘更新；" +
+    "點一下小工具會打開 Scriptable 重新讀取，回到主畫面就會出現。");
 }
 
 // ---------- 圖 ----------
-function bars(values, color, w, h, highlight) {
-  const dc = newImage(w, h);
-  const max = Math.max(...values, 1), gap = values.length > 24 ? 2 : 2.5;
-  const bw = (w - gap * (values.length - 1)) / values.length;
-  values.forEach((v, i) => {
-    const bh = Math.max(v > 0 ? 2 : 0, (v / max) * h);
-    const p = new Path();
-    p.addRoundedRect(new Rect(i * (bw + gap), h - bh, bw, bh), 1.5, 1.5);
-    dc.addPath(p);
-    dc.setFillColor(i === highlight ? C.actual : color);
-    dc.fillPath();
-  });
-  return dc.getImage();
+function fillRoundRect(dc, x, y, w, h, r, color) {
+  const p = new Path();
+  p.addRoundedRect(new Rect(x, y, w, h), r, r);
+  dc.addPath(p);
+  dc.setFillColor(color);
+  dc.fillPath();
 }
-// Bars plus labels underneath: [index, text] pairs.
-function labeledBars(values, color, w, h, ticks, highlight) {
-  const dc = newImage(w, h + 12);
-  const max = Math.max(...values, 1), gap = 2;
+function bars(values, color, w, h, highlight, ticks) {
+  const dc = newImage(w, h + (ticks ? 12 : 0));
+  const max = Math.max(...values, 1), gap = !ticks && values.length <= 24 ? 2.5 : 2;
   const bw = (w - gap * (values.length - 1)) / values.length;
   values.forEach((v, i) => {
     const bh = Math.max(v > 0 ? 2 : 0, (v / max) * h);
-    const p = new Path();
-    p.addRoundedRect(new Rect(i * (bw + gap), h - bh, bw, bh), 1.5, 1.5);
-    dc.addPath(p);
-    dc.setFillColor(i === highlight ? C.actual : color);
-    dc.fillPath();
+    fillRoundRect(dc, i * (bw + gap), h - bh, bw, bh, 1.5, i === highlight ? C.actual : color);
   });
-  dc.setFont(Font.systemFont(9));
-  dc.setTextColor(Color.gray());
-  ticks.forEach(([i, text]) => {
-    const x = i * (bw + gap);
-    if (i === values.length - 1) { dc.setTextAlignedRight(); dc.drawTextInRect(text, new Rect(x + bw - 40, h + 2, 40, 11)); }
-    else if (i === 0) { dc.setTextAlignedLeft(); dc.drawTextInRect(text, new Rect(0, h + 2, 40, 11)); }
-    else { dc.setTextAlignedCenter(); dc.drawTextInRect(text, new Rect(x + bw / 2 - 20, h + 2, 40, 11)); }
-  });
+  if (ticks) {
+    dc.setFont(Font.systemFont(9));
+    dc.setTextColor(Color.gray());
+    ticks.forEach(([i, text]) => {
+      const x = i * (bw + gap);
+      if (i === values.length - 1) { dc.setTextAlignedRight(); dc.drawTextInRect(text, new Rect(x + bw - 40, h + 2, 40, 11)); }
+      else if (i === 0) { dc.setTextAlignedLeft(); dc.drawTextInRect(text, new Rect(0, h + 2, 40, 11)); }
+      else { dc.setTextAlignedCenter(); dc.drawTextInRect(text, new Rect(x + bw / 2 - 20, h + 2, 40, 11)); }
+    });
+  }
   return dc.getImage();
 }
 function hourChart(w, d, cw, ch) {
   const vals = d.hours.map(x => x[0]);
-  addImg(w, labeledBars(vals, C.cache, cw, ch, [[0, "0"], [6, "6"], [12, "12"], [18, "18"], [23, "23"]],
-    vals.indexOf(Math.max(...vals))), cw, ch + 12);
+  addImg(w, bars(vals, C.cache, cw, ch, vals.indexOf(Math.max(...vals)), [[0, "0"], [6, "6"], [12, "12"], [18, "18"], [23, "23"]]),
+    cw, ch + 12);
 }
-function progress(width, pct, color, h) {
+function progress(width, pct, color, h, track = C.track) {
   const dc = newImage(width, h);
-  const t = new Path();
-  t.addRoundedRect(new Rect(0, 0, width, h), h / 2, h / 2);
-  dc.addPath(t);
-  dc.setFillColor(C.track);
-  dc.fillPath();
-  if (pct > 0) {
-    const f = new Path();
-    f.addRoundedRect(new Rect(0, 0, Math.max(h, width * Math.min(pct, 100) / 100), h), h / 2, h / 2);
-    dc.addPath(f);
-    dc.setFillColor(color);
-    dc.fillPath();
-  }
+  fillRoundRect(dc, 0, 0, width, h, h / 2, track);
+  if (pct > 0) fillRoundRect(dc, 0, 0, Math.max(h, width * Math.min(pct, 100) / 100), h, h / 2, color);
   return dc.getImage();
 }
 // Name ███████ value rows.
@@ -358,27 +342,23 @@ function rankBars(list, w, rowH, nameW, fmtValue, fontSize) {
     dc.setTextAlignedLeft();
     const ty = y + (rowH - fs * 1.25) / 2;
     dc.drawTextInRect(name, new Rect(0, ty, nameW - 4, rowH));
-    const p = new Path();
     const bh = Math.min(rowH - 7, fs * 0.9);
-    p.addRoundedRect(new Rect(nameW, y + (rowH - bh) / 2, Math.max(3, n / max * barW), bh), bh / 2, bh / 2);
-    dc.addPath(p);
-    dc.setFillColor(i === 0 ? C.actual : C.cache);
-    dc.fillPath();
+    fillRoundRect(dc, nameW, y + (rowH - bh) / 2, Math.max(3, n / max * barW), bh, bh / 2, i === 0 ? C.actual : C.cache);
     dc.setTextAlignedRight();
     dc.drawTextInRect(fmtValue(n), new Rect(w - numW, ty, numW, rowH));
   });
   return dc.getImage();
 }
 // Ring gauge with the percentage in the middle.
-function ring(size, pct, color, sub) {
+function ring(size, pct, color, opts = {}) {
   const dc = newImage(size, size);
-  const lw = Math.max(5, size * 0.11), r = (size - lw) / 2, cx = size / 2, cy = size / 2;
-  const arc = (from, to, col) => {
+  const lw = opts.lw || Math.max(5, size * 0.11), r = (size - lw) / 2, c = size / 2;
+  const arc = (to, col) => {
     const p = new Path();
-    const steps = Math.max(2, Math.ceil((to - from) * 60));
+    const steps = Math.max(2, Math.ceil(to * 60));
     for (let i = 0; i <= steps; i++) {
-      const a = -Math.PI / 2 + 2 * Math.PI * (from + (to - from) * i / steps);
-      const pt = new Point(cx + r * Math.cos(a), cy + r * Math.sin(a));
+      const a = -Math.PI / 2 + 2 * Math.PI * to * i / steps;
+      const pt = new Point(c + r * Math.cos(a), c + r * Math.sin(a));
       if (i === 0) p.move(pt); else p.addLine(pt);
     }
     dc.addPath(p);
@@ -386,16 +366,16 @@ function ring(size, pct, color, sub) {
     dc.setLineWidth(lw);
     dc.strokePath();
   };
-  arc(0, 1, C.track);
-  if (pct > 0) arc(0, Math.min(pct, 100) / 100, color);
+  arc(1, opts.track || C.track);
+  if (pct > 0) arc(Math.min(pct, 100) / 100, color);
   dc.setTextAlignedCenter();
-  dc.setFont(Font.boldRoundedSystemFont(size * 0.25));
+  dc.setFont(Font.boldRoundedSystemFont(size * (opts.fontScale || 0.25)));
   dc.setTextColor(color);
-  dc.drawTextInRect(pct + "%", new Rect(0, cy - size * (sub ? 0.2 : 0.16), size, size * 0.34));
-  if (sub) {
-    dc.setFont(Font.systemFont(size * 0.12));
-    dc.setTextColor(Color.gray());
-    dc.drawTextInRect(sub, new Rect(0, cy + size * 0.1, size, size * 0.2));
+  dc.drawTextInRect(opts.text ?? (pct + "%"), new Rect(0, c - size * (opts.sub ? 0.2 : 0.16), size, size * 0.34));
+  if (opts.sub) {
+    dc.setFont(Font.systemFont(size * (opts.subScale || 0.12)));
+    dc.setTextColor(opts.subColor || Color.gray());
+    dc.drawTextInRect(opts.sub, new Rect(0, c + size * 0.1, size, size * 0.2));
   }
   return dc.getImage();
 }
@@ -408,11 +388,7 @@ function resetText(x, short) {
   const t = new Date(x.resets), mins = Math.round((t - Date.now()) / 60000);
   if (mins <= 0) return "已重置";
   const left = mins >= 60 ? Math.floor(mins / 60) + " 小時 " + (mins % 60) + " 分" : mins + " 分";
-  if (mins < 1440) {
-    const df = new DateFormatter();
-    df.dateFormat = "HH:mm";
-    return short ? left + "後重置" : df.string(t) + " 重置・還有 " + left;
-  }
+  if (mins < 1440) return short ? left + "後重置" : hhmm(t) + " 重置・還有 " + left;
   const wd = "日一二三四五六"[t.getDay()];
   return short ? "週" + wd + "重置" : "週" + wd + " " + shortTime(x.resets).split(" ")[1] + " 重置";
 }
@@ -426,9 +402,7 @@ function limitRow(w, x, width) {
   label(h, p + "%", S(11, 13), limitColor(p), "bold");
   h.addSpacer();
   if (canTick(x)) {
-    const df = new DateFormatter();
-    df.dateFormat = "HH:mm";
-    label(h, df.string(new Date(x.resets)) + " 重置・還有 ", S(9, 11), C.dim);
+    label(h, hhmm(x.resets) + " 重置・還有 ", S(9, 11), C.dim);
     liveDate(h, new Date(x.resets), "timer", S(9, 11), C.dim, S(9, 11) * 3.6);
   } else label(h, resetText(x, false), S(9, 11), C.dim);
   w.addSpacer(S(3, 5));
@@ -457,13 +431,6 @@ function splitTotals(L, P, T) {
   return { last30: L.total, prev30: P.total, actual30: L.actual, cacheShare: L.total ? Math.round(L.cache / L.total * 1000) / 10 : 0,
     latest: { label: "今天", total: T.total, sub: T.total ? "快取 " + fmt(T.cache) : "今天還沒用" } };
 }
-function noUsage(w, d, title, hex, head, body) {
-  header(w, d, title, new Color(hex));
-  w.addSpacer(8);
-  label(w, head, 13, C.text, "bold");
-  label(w, body, 10, C.dim).lineLimit = 4;
-  w.addSpacer();
-}
 function usageLayout(w, d, family, u) {
   const cw = contentWidth(family), color = new Color(u.hex);
   const known = (n, f) => n == null ? "–" : f(n);
@@ -489,7 +456,7 @@ function usageLayout(w, d, family, u) {
     [u.latest.label, fmt(u.latest.total), u.latest.sub, color],
     ["累計", known(u.lifetime, fmt), "連續 " + days(u.streak), color],
   ], cw);
-  const n = u.bars.length - 1, chart = h => addImg(w, labeledBars(heights, color, cw, h,
+  const n = u.bars.length - 1, chart = h => addImg(w, bars(heights, color, cw, h, undefined,
     [0, n >> 1, n].map(i => [i, md(u.bars[i][0])])), cw, h + 12);
   const footer = size => {
     const r = w.addStack();
@@ -536,7 +503,7 @@ function usagePage(w, d, family) {
 function codexPage(w, d, family) {
   const x = d.codex, title = usageTitle("Codex", family);
   if (x === undefined) return oldData(w, title, d);
-  if (!x || !x.daily.length) return noUsage(w, d, title, CODEX, ...(x
+  if (!x || !x.daily.length) return notice(w, d, title, new Color(CODEX), ...(x
     ? ["還沒有 Codex 用量", "Codex 還沒有每天的統計，用過一兩天後就會出現。"]
     : ["讀不到 Codex 用量", "這台 Mac 沒找到 Codex，或讀不到它的用量。裝好 Codex CLI 並登入後，下一次匯出就會出現。"]));
   const last = x.daily.slice(-30), sum = a => a.reduce((s, v) => s + v[1], 0), [date, total] = last[last.length - 1];
@@ -552,7 +519,7 @@ function codexPage(w, d, family) {
 function antigravityPage(w, d, family) {
   const x = d.antigravity, title = usageTitle("Antigravity", family);
   if (x === undefined) return oldData(w, title, d);
-  if (!x || !x.daily.length) return noUsage(w, d, title, ANTIGRAVITY, ...(x
+  if (!x || !x.daily.length) return notice(w, d, title, new Color(ANTIGRAVITY), ...(x
     ? ["還沒有 Antigravity 用量", "這台 Mac 還沒有可統計的本機對話紀錄，用 Antigravity 對話後就會出現。"]
     : ["沒找到 Antigravity", "這台 Mac 沒找到 Antigravity（CLI 或 App）。安裝並使用後，下一次匯出就會出現。"]));
   // The footer shows the fullest of Antigravity's quota pools (Gemini, Claude/GPT); a tie keeps the first.
@@ -604,10 +571,10 @@ function funPage(w, d, family) {
   if (family === "medium") { w.addSpacer(); return; }
 
   w.addSpacer();
-  const tw = Math.floor((cw - 8) / 2);
-  const g1 = w.addStack(); g1.spacing = 8;
-  tile(g1, "最忙的一天", md(d.busiest.date), "實際 " + fmt(d.busiest.actual), C.actual, tw, 20);
-  tile(g1, "最長的一次回覆", fmt((d.longest_reply || [0])[0]) + " token", "一次寫出的量", C.actual, tw, 20);
+  tiles(w, [
+    ["最忙的一天", md(d.busiest.date), "實際 " + fmt(d.busiest.actual), C.actual],
+    ["最長的一次回覆", fmt((d.longest_reply || [0])[0]) + " token", "一次寫出的量", C.actual],
+  ], cw, 20);
   w.addSpacer(8);
   const top = (d.projects || [])[0];
   tile(w, "最常待的專案", top ? top[0] : "—", top ? num(top[2]) + " 次回覆" : "", C.cache, cw, 17);
@@ -625,8 +592,6 @@ function morePage(w, d, family) {
   const vals = (d.hours || []).map(x => x[0]);
   const allR = vals.reduce((a, b) => a + b, 0) || 1;
   const night = Math.round(vals.slice(0, 6).reduce((a, b) => a + b, 0) / allR * 100);
-  const wk = d.weekdays || [];
-  const weekend = Math.round(((wk[5] || 0) + (wk[6] || 0)) / allR * 100);
   const perDay = Math.round(d.tool_calls / Math.max(1, d.active_days));
   const subShare = Math.round(d.subagent_replies / allR * 100);
   const tools = d.tools.map(([n, c]) => [TOOL_NAMES[n] || n, c]);
@@ -660,12 +625,12 @@ function morePage(w, d, family) {
   if (family === "medium") { w.addSpacer(); return; }
 
   w.addSpacer();
-  const tw = Math.floor((cw - 8) / 2);
   const ls = d.longest_session || [0, "", ""];
   const books = L.output / 100000;
-  const g = w.addStack(); g.spacing = 8;
-  tile(g, "最長的對話", num(ls[0]) + " 次回覆", (ls[1] || "") + (ls[2] ? "・" + md(ls[2]) : ""), C.actual, tw, 20);
-  tile(g, "30 天寫出", (books >= 10 ? Math.round(books) : books.toFixed(1)) + " 本書", "一本 10 萬字粗估", C.cache, tw, 20);
+  tiles(w, [
+    ["最長的對話", num(ls[0]) + " 次回覆", (ls[1] || "") + (ls[2] ? "・" + md(ls[2]) : ""), C.actual],
+    ["30 天寫出", (books >= 10 ? Math.round(books) : books.toFixed(1)) + " 本書", "一本 10 萬字粗估", C.cache],
+  ], cw, 20);
 }
 
 // At the current pace, how full the window will be when it resets (null when too early to tell).
@@ -728,9 +693,7 @@ function limitsPage(w, d, family) {
       liveDate(lr, new Date(x.resets), "timer", S(10, 13), limitColor(p), S(10, 13) * 3.8, "bold");
     } else label(t, BIG || !rs.endsWith("後重置") ? left : "還有 " + left, S(10, 12), limitColor(p), "bold");
     if (x.resets) {
-      const df = new DateFormatter();
-      df.dateFormat = new Date(x.resets) - Date.now() < 86400000 ? "HH:mm" : "M/d HH:mm";
-      label(t, df.string(new Date(x.resets)) + " 重置", S(9, 11), C.dim);
+      label(t, fmtDate(x.resets, new Date(x.resets) - Date.now() < 86400000 ? "HH:mm" : "M/d HH:mm") + " 重置", S(9, 11), C.dim);
     } else if (x.at) label(t, shortTime(x.at), S(9, 11), C.dim);
   });
   const extra = list.filter(x => x.label.startsWith("每週 "));
@@ -741,10 +704,7 @@ function limitsPage(w, d, family) {
   }
   const paces = main.slice(0, 2).map(x => [x, pace(x, x.label === "5 小時" ? 5 : 168)]).filter(([, p]) => p !== null);
   if (paces.length) {
-    const tw = Math.floor((cw - 8 * (paces.length - 1)) / paces.length);
-    const pr = w.addStack();
-    pr.spacing = 8;
-    paces.forEach(([x, p]) => tile(pr, x.label + "照這速度", "約 " + p + "%", p >= 100 ? "會在重置前用完" : "重置時會用到", limitColor(p), tw, 20));
+    tiles(w, paces.map(([x, p]) => [x.label + "照這速度", "約 " + p + "%", p >= 100 ? "會在重置前用完" : "重置時會用到", limitColor(p)]), cw, 20);
     w.addSpacer(16);
   }
   extra.forEach(x => { limitRow(w, x, cw); });
@@ -764,9 +724,7 @@ function windows(pool) { return WINDOWS.map(c => pool.limits.find(x => x.label =
 function poolReset(x) {
   if (!x.resets && !x.percent) return "未使用";
   if (!canTick(x)) return resetText(x, true);
-  const df = new DateFormatter();
-  df.dateFormat = "HH:mm";
-  return df.string(new Date(x.resets)) + " 重置";
+  return hhmm(x.resets) + " 重置";
 }
 // 「5 小時  42% ████░░░  還有 1:46:15」: one line per limit on the large page.
 function poolRow(w, x, width) {
@@ -892,11 +850,7 @@ function calendarGrid(cal, weeks, width, gap, showMonths, hex = "#d97757") {
       if (t > today) continue;
       const key = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0");
       const a = alpha(byDate[key] || 0);
-      const p = new Path();
-      p.addRoundedRect(new Rect(col * (cell + gap), top + row * (cell + gap), cell, cell), cell * 0.22, cell * 0.22);
-      dc.addPath(p);
-      dc.setFillColor(a ? new Color(hex, a) : C.track);
-      dc.fillPath();
+      fillRoundRect(dc, col * (cell + gap), top + row * (cell + gap), cell, cell, cell * 0.22, a ? new Color(hex, a) : C.track);
       if (showMonths && row === 0 && t.getMonth() !== lastMonth) {
         if (col > 0 && col < weeks - 1) dc.drawText((t.getMonth() + 1) + "月", new Point(col * (cell + gap), 0));
         lastMonth = t.getMonth();
@@ -957,11 +911,7 @@ function calendarPage(w, d, family) {
   label(legend, "少 ", 9, C.dim);
   [0.3, 0.5, 0.75, 1].forEach(a => {
     const dc = newImage(10, 10);
-    const p = new Path();
-    p.addRoundedRect(new Rect(0, 0, 10, 10), 2.2, 2.2);
-    dc.addPath(p);
-    dc.setFillColor(new Color("#d97757", a));
-    dc.fillPath();
+    fillRoundRect(dc, 0, 0, 10, 10, 2.2, new Color("#d97757", a));
     addImg(legend, dc.getImage(), 10, 10);
     legend.addSpacer(2);
   });
@@ -971,32 +921,6 @@ function calendarPage(w, d, family) {
 
 // ---- 鎖定畫面（iOS 16 以上：圓形、長方形、單行） ----
 // iOS tints lock screen widgets itself, so everything is drawn in white.
-function monoRing(size, pct, center, sub) {
-  const dc = newImage(size, size);
-  const lw = size * 0.12, r = (size - lw) / 2, c = size / 2;
-  const arc = (to, col) => {
-    const p = new Path();
-    const steps = Math.max(2, Math.ceil(to * 60));
-    for (let i = 0; i <= steps; i++) {
-      const a = -Math.PI / 2 + 2 * Math.PI * to * i / steps;
-      const pt = new Point(c + r * Math.cos(a), c + r * Math.sin(a));
-      if (i === 0) p.move(pt); else p.addLine(pt);
-    }
-    dc.addPath(p);
-    dc.setStrokeColor(col);
-    dc.setLineWidth(lw);
-    dc.strokePath();
-  };
-  arc(1, new Color("#ffffff", 0.3));
-  if (pct > 0) arc(Math.min(pct, 100) / 100, Color.white());
-  dc.setTextAlignedCenter();
-  dc.setTextColor(Color.white());
-  dc.setFont(Font.boldRoundedSystemFont(size * 0.28));
-  dc.drawTextInRect(center, new Rect(0, c - size * 0.2, size, size * 0.34));
-  dc.setFont(Font.systemFont(size * 0.13));
-  dc.drawTextInRect(sub, new Rect(0, c + size * 0.1, size, size * 0.2));
-  return dc.getImage();
-}
 function lockPage(w, d, family) {
   w.setPadding(0, 0, 0, 0);  // iOS draws no widget background on the lock screen
   const white = Color.white(), soft = new Color("#ffffff", 0.75);
@@ -1013,7 +937,8 @@ function lockPage(w, d, family) {
     w.addAccessoryWidgetBackground = true;
     const r = w.addStack();
     r.addSpacer();
-    addImg(r, monoRing(56, p5 || 0, p5 === null ? "—" : p5 + "%", "5 小時"), 56, 56);
+    addImg(r, ring(56, p5 || 0, white, { lw: 56 * 0.12, track: new Color("#ffffff", 0.3), text: p5 === null ? "—" : p5 + "%",
+      sub: "5 小時", fontScale: 0.28, subScale: 0.13, subColor: white }), 56, 56);
     r.addSpacer();
     return;
   }
@@ -1030,20 +955,7 @@ function lockPage(w, d, family) {
     r.addSpacer();
     if (canTick(five)) liveDate(r, new Date(five.resets), "timer", 11, soft, 46);
     w.addSpacer(3);
-    const dc = newImage(150, 5);
-    const t = new Path();
-    t.addRoundedRect(new Rect(0, 0, 150, 5), 2.5, 2.5);
-    dc.addPath(t);
-    dc.setFillColor(new Color("#ffffff", 0.3));
-    dc.fillPath();
-    if (p5 > 0) {
-      const f = new Path();
-      f.addRoundedRect(new Rect(0, 0, Math.max(5, 150 * Math.min(p5, 100) / 100), 5), 2.5, 2.5);
-      dc.addPath(f);
-      dc.setFillColor(white);
-      dc.fillPath();
-    }
-    addImg(w, dc.getImage(), 150, 5);
+    addImg(w, progress(150, p5, white, 5, new Color("#ffffff", 0.3)), 150, 5);
     w.addSpacer(3);
   }
   label(w, (week ? "每週 " + limitPct(week) + "%・" : "") + "今天 " + fmt(d.today.actual), 11, soft);
@@ -1076,7 +988,6 @@ function insightPage(w, d, family) {
   if (!i || !i.prompts) return oldData(w, "Claude 洞察", d);
   const L = d.last30;
   const perPrompt = Math.round(L.replies / i.prompts);
-  const turns = (i.stop_end_turn || 0) + (i.stop_tool_use || 0);
   const toolsPerTurn = i.stop_end_turn ? Math.round(i.stop_tool_use / i.stop_end_turn) : 0;
   const thinkShare = Math.round(pct(i.thinking_tokens, L.output));
   const okRate = i.tool_results ? Math.round((1 - i.tool_errors / i.tool_results) * 1000) / 10 : 100;
@@ -1119,15 +1030,16 @@ function insightPage(w, d, family) {
   const sm = (i.sub_models || []).slice(0, 3).map(([m, n]) => [modelName(m), n]);
   if (sm.length) addImg(w, rankBars(sm, cw, 18, 96, num, 12), cw, 18 * sm.length);
   w.addSpacer();
-  const tw = Math.floor((cw - 8) / 2);
-  const g1 = w.addStack(); g1.spacing = 8;
-  tile(g1, "自動核准", num(i.perm_accept || 0) + " 次", "你親手核准 " + num(i.perm_user || 0) + "・擋下 " + num(i.perm_reject || 0), C.good, tw, 16);
-  tile(g1, "壓縮對話", (i.compactions || 0) + " 次", "通常在 " + fmt(i.compact_tokens_median || 0) + " token 時", C.cache, tw, 16);
-  w.addSpacer(6);
-  const g2 = w.addStack(); g2.spacing = 8;
-  tile(g2, "每回合動手", toolsPerTurn + " 次", "被你中斷 " + (i.interrupts || 0) + " 次", C.actual, tw, 16);
   const v = i.versions || [];
-  tile(g2, "Claude Code 版本", v.length ? v[2] + " 個" : "—", v.length ? v[0] + " → " + v[1] : "", C.actual, tw, 16);
+  tiles(w, [
+    ["自動核准", num(i.perm_accept || 0) + " 次", "你親手核准 " + num(i.perm_user || 0) + "・擋下 " + num(i.perm_reject || 0), C.good],
+    ["壓縮對話", (i.compactions || 0) + " 次", "通常在 " + fmt(i.compact_tokens_median || 0) + " token 時", C.cache],
+  ], cw, 16);
+  w.addSpacer(6);
+  tiles(w, [
+    ["每回合動手", toolsPerTurn + " 次", "被你中斷 " + (i.interrupts || 0) + " 次", C.actual],
+    ["Claude Code 版本", v.length ? v[2] + " 個" : "—", v.length ? v[0] + " → " + v[1] : "", C.actual],
+  ], cw, 16);
 }
 
 // ---- 速度：各模型 tok/s（近 30 天中位數） ----
@@ -1212,7 +1124,7 @@ function costPage(w, d, family) {
   const n = c.daily.length, ticks = [[0, md(c.daily[0][0])], [Math.floor(n / 2), md(c.daily[Math.floor(n / 2)][0])], [n - 1, md(c.daily[n - 1][0])]];
   if (family === "medium") {
     w.addSpacer(6);
-    addImg(w, labeledBars(vals, C.actual, cw, 26, ticks), cw, 38);
+    addImg(w, bars(vals, C.actual, cw, 26, undefined, ticks), cw, 38);
     w.addSpacer(3);
     label(w, priceNote + "；訂閱方案每月 $" + plan + "，不按 token 計費", 9, C.dim);
     w.addSpacer();
@@ -1221,7 +1133,7 @@ function costPage(w, d, family) {
   w.addSpacer(12);
   label(w, "每日估價（" + priceNote + "；訂閱不按 token 計費）", 12, C.dim, "bold");
   w.addSpacer(5);
-  addImg(w, labeledBars(vals, C.actual, cw, 32, ticks), cw, 44);
+  addImg(w, bars(vals, C.actual, cw, 32, undefined, ticks), cw, 44);
   w.addSpacer(8);
   label(w, "各模型（近 30 天）", 12, C.dim, "bold");
   w.addSpacer(5);
@@ -1411,8 +1323,8 @@ async function settingsPage(data) {
     action("目前 " + VERSION + (MEMO.latest ? "・GitHub 最新 " + MEMO.latest : ""), "點一下立刻檢查", async () => {
       await checkUpdate(); writeJSON(STATE_PATH, MEMO); });
     if (hasUpdate()) action("更新到 " + MEMO.latest, "從 GitHub 下載新版取代這個腳本，完成後重新執行", async () => {
-      try { await selfUpdate(); const a = new Alert(); a.title = "已更新"; a.message = "請關掉後重新執行腳本。"; a.addAction("好"); await a.present(); }
-      catch (e) { const a = new Alert(); a.title = "更新失敗"; a.message = String(e); a.addAction("好"); await a.present(); } }, true);
+      try { await selfUpdate(); await info("已更新", "請關掉後重新執行腳本。"); }
+      catch (e) { await info("更新失敗", String(e)); } }, true);
     t.reload();
   }
   render();
@@ -1504,12 +1416,8 @@ function build(page, data, family) {
   }
   w.refreshAfterDate = nextRefresh(data);
   if (!data) {
-    header(w, null, "AI 用量");
-    w.addSpacer(8);
-    label(w, "暫時讀不到用量資料", 13, C.text, "bold");
-    const t = label(w, "iCloud 可能還在同步，稍後會自動重試；也可以點一下小工具重新執行。", 10, C.dim);
-    t.lineLimit = 3;
-    w.addSpacer();
+    notice(w, null, "AI 用量", C.actual, "暫時讀不到用量資料",
+      "iCloud 可能還在同步，稍後會自動重試；也可以點一下小工具重新執行。", 3);
   } else if (String(family).startsWith("accessory")) {
     lockPage(w, data, family);  // lock screen: one design for every parameter
   } else {
