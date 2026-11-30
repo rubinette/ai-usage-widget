@@ -19,12 +19,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 )
 
 const (
@@ -34,10 +32,11 @@ const (
 
 // The pages that get a script of their own; the main script is every provider's limits (各家). Each page that shows
 // Claude Code data says "Claude", so the widget's Script picker tells it apart from the Codex and Antigravity pages.
-var pages = []string{"Claude", "Claude 額度", "Claude 趣味", "Claude 花絮", "Claude 日曆", "Claude 洞察", "Claude 速度", "Claude 費用", "Codex", "Antigravity"}
+var pages = []string{"Claude", "Claude 額度", "Claude 費用", "Codex", "Antigravity"}
 
 // Page names that earlier versions wrote a script for; their copies are deleted.
-var retiredPages = []string{"趣味", "更多", "額度", "各家", "日曆", "洞察", "速度", "費用"}
+var retiredPages = []string{"趣味", "更多", "額度", "各家", "日曆", "洞察", "速度", "費用",
+	"Claude 趣味", "Claude 花絮", "Claude 日曆", "Claude 洞察", "Claude 速度"}
 
 func export(e env) error {
 	p := loadPrices(e)
@@ -134,52 +133,19 @@ func (c *counts) tokens() int64 { return c[0] + c[1] + c[2] + c[3] }
 
 type replyKey struct{ id, request string }
 
-// reply collects every transcript line of one reply, for its speed.
-type reply struct {
-	model, parent               string
-	ts                          []float64 // when each line was written, Unix seconds
-	out, think, thinkMs, toolMs int64
-}
-
-type speedSamples struct{ e2e, gen, ttft, think, tool []float64 }
-
-type session struct {
-	replies      int64
-	project, day string
-}
-
 // scan is everything counted from the transcripts: ledger rows for the last env.days days, and the widget's details
 // for the last 30.
 type scan struct {
-	root, homePrefix, today string
-	since, start30          time.Time
-	prices                  prices
+	root           string
+	since, start30 time.Time
+	prices         prices
 
-	rows    ordered[rowKey, counts]
-	seen    map[replyKey]bool
-	toolIDs map[string]bool
-
-	hours             [24][2]int64              // replies, output tokens by local hour
-	weekdays          [7]int64                  // replies by weekday, Monday first
-	projects          ordered[string, [2]int64] // tokens, replies
-	cost, costNoCache float64                   // API-price estimate, and the same if every cached token were plain input
+	rows              ordered[rowKey, counts]
+	seen              map[replyKey]bool
+	cost, costNoCache float64 // API-price estimate, and the same if every cached token were plain input
 	costDay           map[string]float64
 	costModel         ordered[string, float64]
-	unpriced          map[string]bool
-	longestTokens     int64
-	longestDay        string
-	tools             ordered[string, int64] // tool calls by friendly name
-	sessions          map[string]*session
-	subReplies        int64
-	thinking          int64
-	todaySpan         [2]string // first and last reply today, HH:MM
-	// "Insights": what happens behind each reply, also counted from your prompts and other non-reply lines.
-	ins                    map[string]int64
-	thinkMs, compactTokens []int64
-	subModels              ordered[string, int64]
-	versions               ordered[string, struct{}]
-	branches               map[string]bool
-	speed                  ordered[string, speedSamples]
+	write1h, write5m  int64
 }
 
 func newScan(e env, p prices) *scan {
@@ -187,10 +153,8 @@ func newScan(e env, p prices) *scan {
 		y, m, d := e.now.Date()
 		return time.Date(y, m, d-n, 0, 0, 0, 0, time.Local)
 	}
-	return &scan{root: filepath.Join(e.home, ".claude/projects"), homePrefix: strings.ReplaceAll(e.home, "/", "-"),
-		today: e.now.Format(dateLayout), since: day(e.days), start30: day(29), prices: p,
-		seen: map[replyKey]bool{}, toolIDs: map[string]bool{}, costDay: map[string]float64{},
-		unpriced: map[string]bool{}, sessions: map[string]*session{}, ins: map[string]int64{}, branches: map[string]bool{}}
+	return &scan{root: filepath.Join(e.home, ".claude/projects"), since: day(e.days), start30: day(29), prices: p,
+		seen: map[replyKey]bool{}, costDay: map[string]float64{}}
 }
 
 // transcripts lists root/**/*.jsonl: each directory's files, then its subdirectories, depth first, in name order, so
@@ -231,56 +195,27 @@ func isDir(dir string, e os.DirEntry) bool {
 
 // entry is the part of a transcript line that export reads. Raw fields vary in type between lines.
 type entry struct {
-	Type               string          `json:"type"`
-	Subtype            string          `json:"subtype"`
-	Timestamp          string          `json:"timestamp"`
-	ParentUUID         string          `json:"parentUuid"`
-	RequestID          string          `json:"requestId"`
-	SessionID          string          `json:"sessionId"`
-	Version            string          `json:"version"`
-	GitBranch          string          `json:"gitBranch"`
-	IsSidechain        bool            `json:"isSidechain"`
-	IsMeta             bool            `json:"isMeta"`
-	IsCompactSummary   bool            `json:"isCompactSummary"`
-	ThinkingDurationMs int64           `json:"thinkingDurationMs"`
-	ToolInputStreamMs  int64           `json:"toolInputStreamMs"`
-	PermissionDecision json.RawMessage `json:"permissionDecision"`
-	ToolUseResult      json.RawMessage `json:"toolUseResult"`
-	CompactMetadata    struct {
-		PreTokens int64 `json:"preTokens"`
-	} `json:"compactMetadata"`
-	Message message `json:"message"`
+	Type      string  `json:"type"`
+	Timestamp string  `json:"timestamp"`
+	RequestID string  `json:"requestId"`
+	Message   message `json:"message"`
 }
 
 type message struct {
-	ID         string          `json:"id"`
-	Model      *string         `json:"model"`
-	StopReason *string         `json:"stop_reason"`
-	Usage      json.RawMessage `json:"usage"`
-	Content    json.RawMessage `json:"content"`
+	ID    string          `json:"id"`
+	Model *string         `json:"model"`
+	Usage json.RawMessage `json:"usage"`
 }
 
 type usage struct {
-	Input               int64 `json:"input_tokens"`
-	Output              int64 `json:"output_tokens"`
-	CacheWrite          int64 `json:"cache_creation_input_tokens"`
-	CacheRead           int64 `json:"cache_read_input_tokens"`
-	OutputTokensDetails struct {
-		Thinking int64 `json:"thinking_tokens"`
-	} `json:"output_tokens_details"`
+	Input         int64 `json:"input_tokens"`
+	Output        int64 `json:"output_tokens"`
+	CacheWrite    int64 `json:"cache_creation_input_tokens"`
+	CacheRead     int64 `json:"cache_read_input_tokens"`
 	CacheCreation struct {
 		Write1h int64 `json:"ephemeral_1h_input_tokens"`
 		Write5m int64 `json:"ephemeral_5m_input_tokens"`
 	} `json:"cache_creation"`
-}
-
-type block struct {
-	Type      string `json:"type"`
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Text      string `json:"text"`
-	IsError   bool   `json:"is_error"`
-	ToolUseID string `json:"tool_use_id"`
 }
 
 // decode is json.Unmarshal that keeps the fields it could read when another one has an unexpected type.
@@ -295,40 +230,11 @@ func isNull(raw json.RawMessage) bool {
 	return len(r) == 0 || string(r) == "null"
 }
 
-func isObject(raw json.RawMessage) bool {
-	r := bytes.TrimSpace(raw)
-	return len(r) > 0 && r[0] == '{'
-}
-
-// listBlocks reads content that is a list of blocks, skipping items that are not objects.
-func listBlocks(raw json.RawMessage) []block {
-	var items []json.RawMessage
-	if isNull(raw) || json.Unmarshal(raw, &items) != nil {
-		return nil
-	}
-	var bs []block
-	for _, it := range items {
-		var b block
-		if isObject(it) && decode(it, &b) {
-			bs = append(bs, b)
-		}
-	}
-	return bs
-}
-
 // parseTime reads a transcript timestamp, to the microsecond.
 func parseTime(s string) (time.Time, bool) {
 	t, err := time.Parse(time.RFC3339Nano, s)
 	return t.Truncate(time.Microsecond).In(time.Local), err == nil
 }
-
-func unixSeconds(t time.Time) float64 { return float64(t.UnixMicro()) / 1e6 }
-
-var (
-	uuidRe     = regexp.MustCompile(`"uuid":"([^"]+)"`)
-	tsRe       = regexp.MustCompile(`"timestamp":"([^"]+)"`)
-	worktreeRe = regexp.MustCompile(`--claude-worktrees-.*|-scratchpad-.*|-wt-.*`)
-)
 
 func (s *scan) file(path string) error {
 	info, err := os.Stat(path)
@@ -340,43 +246,27 @@ func (s *scan) file(path string) error {
 		return err
 	}
 	defer f.Close()
-	uuidTS := map[string]string{} // when every line was written, so a reply can find when its parent was
-	var reps ordered[replyKey, reply]
 	r := bufio.NewReaderSize(f, 1<<20)
 	for {
 		ln, err := r.ReadBytes('\n')
 		if len(ln) > 0 {
-			s.line(ln, path, uuidTS, &reps)
+			s.line(ln)
 		}
 		if err == io.EOF {
-			break
+			return nil
 		}
 		if err != nil {
 			return err
 		}
 	}
-	s.addSpeeds(&reps, uuidTS)
-	return nil
 }
 
-func (s *scan) line(ln []byte, path string, uuidTS map[string]string, reps *ordered[replyKey, reply]) {
-	if bytes.Contains(ln, []byte(`"uuid":"`)) {
-		if mu, mt := uuidRe.FindSubmatch(ln), tsRe.FindSubmatch(ln); mu != nil && mt != nil {
-			uuidTS[string(mu[1])] = string(mt[1])
-		}
-	}
-	other := bytes.Contains(ln, []byte(`"type":"user"`)) || bytes.Contains(ln, []byte(`"type":"system"`))
-	if !other && !bytes.Contains(ln, []byte(`"usage"`)) {
+func (s *scan) line(ln []byte) {
+	if !bytes.Contains(ln, []byte(`"usage"`)) {
 		return
 	}
 	var d entry
 	if !decode(ln, &d) {
-		return
-	}
-	if d.Type == "user" || d.Type == "system" {
-		if t, ok := parseTime(d.Timestamp); ok && !t.Before(s.start30) {
-			s.other(&d)
-		}
 		return
 	}
 	m := &d.Message
@@ -387,44 +277,14 @@ func (s *scan) line(ln []byte, path string, uuidTS map[string]string, reps *orde
 	if !ok || t.Before(s.since) {
 		return
 	}
-	model := *m.Model
-	var u usage
-	decode(m.Usage, &u)
-	recent := !t.Before(s.start30)
 	key := replyKey{m.ID, d.RequestID}
-	if recent {
-		// One reply can be split over several lines that share its id, each with other content blocks, so tool calls
-		// and thinking blocks are counted per block, and the reply's speed from all its lines, before the dedup below.
-		bs := listBlocks(m.Content)
-		for _, b := range bs {
-			switch b.Type {
-			case "tool_use":
-				if !s.toolIDs[b.ID] {
-					s.toolIDs[b.ID] = true
-					parts := strings.Split(cmp.Or(b.Name, "?"), "__")
-					*s.tools.at(parts[len(parts)-1])++
-				}
-			case "thinking":
-				s.thinking++
-			}
-		}
-		if d.ThinkingDurationMs != 0 {
-			s.thinkMs = append(s.thinkMs, d.ThinkingDurationMs)
-		}
-		r := reps.at(key)
-		if r.ts == nil {
-			r.model, r.parent = model, d.ParentUUID
-		}
-		r.ts = append(r.ts, unixSeconds(t))
-		r.out = max(r.out, u.Output)
-		r.think = max(r.think, u.OutputTokensDetails.Thinking)
-		r.thinkMs += d.ThinkingDurationMs
-		r.toolMs += d.ToolInputStreamMs
-	}
 	if s.seen[key] {
 		return
 	}
 	s.seen[key] = true
+	model := *m.Model
+	var u usage
+	decode(m.Usage, &u)
 	day := t.Format(dateLayout)
 	v := [4]int64{u.Input, u.Output, u.CacheWrite, u.CacheRead}
 	row := s.rows.at(rowKey{day, model, "CLI"})
@@ -432,50 +292,13 @@ func (s *scan) line(ln []byte, path string, uuidTS map[string]string, reps *orde
 		row[i] += n
 	}
 	row[4]++
-	if !recent {
+	if t.Before(s.start30) {
 		return
 	}
-	s.hours[t.Hour()][0]++
-	s.hours[t.Hour()][1] += v[1]
-	s.weekdays[(int(t.Weekday())+6)%7]++
-	proj := s.project(path)
-	p := s.projects.at(proj)
-	p[0] += v[0] + v[1] + v[2] + v[3]
-	p[1]++
-	if d.IsSidechain {
-		s.subReplies++
-	} else {
-		id := cmp.Or(d.SessionID, path)
-		if s.sessions[id] == nil {
-			s.sessions[id] = &session{}
-		}
-		ss := s.sessions[id]
-		ss.replies++
-		ss.project, ss.day = proj, day
-	}
-	stop := "None"
-	if m.StopReason != nil {
-		stop = *m.StopReason
-	}
-	s.ins["stop_"+stop]++
-	s.ins["thinking_tokens"] += u.OutputTokensDetails.Thinking
-	s.ins["write_1h"] += u.CacheCreation.Write1h
-	s.ins["write_5m"] += u.CacheCreation.Write5m
-	if day == s.today {
-		hm := t.Format("15:04")
-		if s.todaySpan[0] == "" || hm < s.todaySpan[0] {
-			s.todaySpan[0] = hm
-		}
-		if hm > s.todaySpan[1] {
-			s.todaySpan[1] = hm
-		}
-	}
-	if v[1] > s.longestTokens {
-		s.longestTokens, s.longestDay = v[1], day
-	}
+	s.write1h += u.CacheCreation.Write1h
+	s.write5m += u.CacheCreation.Write5m
 	pr, ok := s.prices.base[model]
 	if !ok {
-		s.unpriced[model] = true
 		return
 	}
 	// Haiku 5.5 charges more for a request whose whole prompt (input + cache) is over the threshold.
@@ -489,124 +312,6 @@ func (s *scan) line(ln []byte, path string, uuidTS map[string]string, reps *orde
 	s.costDay[day] += c
 	*s.costModel.at(model) += c
 	s.costNoCache += (float64(v[0]+v[2]+v[3])*pr[0] + float64(v[1])*pr[4]) / 1e6
-}
-
-// project names the transcript's project folder, without the home prefix, with worktrees folded into their repo.
-func (s *scan) project(path string) string {
-	rel, _ := filepath.Rel(s.root, path)
-	p, _, _ := strings.Cut(rel, string(filepath.Separator))
-	if strings.HasPrefix(p, s.homePrefix) {
-		p = strings.TrimLeft(p[len(s.homePrefix):], "-")
-	}
-	return cmp.Or(worktreeRe.ReplaceAllString(p, ""), "~")
-}
-
-// other counts a non-reply line of the last 30 days: your prompts, tool results, interruptions, compactions.
-func (s *scan) other(d *entry) {
-	if d.Version != "" {
-		s.versions.at(d.Version)
-	}
-	if d.GitBranch != "" && d.GitBranch != "HEAD" {
-		s.branches[d.GitBranch] = true
-	}
-	if isObject(d.PermissionDecision) {
-		var pd struct {
-			Source   string  `json:"source"`
-			Decision *string `json:"decision"`
-		}
-		decode(d.PermissionDecision, &pd)
-		kind := "?"
-		if strings.HasPrefix(pd.Source, "user") {
-			kind = "user"
-		} else if pd.Decision != nil {
-			kind = *pd.Decision
-		}
-		s.ins["perm_"+kind]++
-	}
-	if d.Type == "system" {
-		switch d.Subtype {
-		case "compact_boundary":
-			s.ins["compactions"]++
-			s.compactTokens = append(s.compactTokens, d.CompactMetadata.PreTokens)
-		case "api_error":
-			s.ins["api_errors"]++
-		}
-		return
-	}
-	if isObject(d.ToolUseResult) {
-		var tur struct {
-			ResolvedModel   string  `json:"resolvedModel"`
-			TimedOutAfterMs float64 `json:"timedOutAfterMs"`
-		}
-		decode(d.ToolUseResult, &tur)
-		if tur.ResolvedModel != "" {
-			*s.subModels.at(tur.ResolvedModel)++
-		}
-		if tur.TimedOutAfterMs != 0 {
-			s.ins["timeouts"]++
-		}
-	}
-	c := d.Message.Content
-	bs := listBlocks(c)
-	var prompt string
-	if !isNull(c) && json.Unmarshal(c, &prompt) == nil {
-		bs = []block{{Type: "text", Text: prompt}}
-	}
-	var results, errs int64
-	var texts []string
-	for _, b := range bs {
-		switch b.Type {
-		case "tool_result":
-			results++
-			if b.IsError {
-				errs++
-			}
-		case "text":
-			texts = append(texts, b.Text)
-		}
-	}
-	s.ins["tool_results"] += results
-	s.ins["tool_errors"] += errs
-	text := strings.Join(texts, " ")
-	if strings.Contains(text, "[Request interrupted") {
-		s.ins["interrupts"]++
-	} else if results == 0 && strings.TrimSpace(text) != "" && !strings.HasPrefix(strings.TrimLeftFunc(text, unicode.IsSpace), "<") &&
-		!d.IsMeta && !d.IsSidechain && !d.IsCompactSummary {
-		s.ins["prompts"]++
-	}
-}
-
-// addSpeeds measures one file's replies. A reply's clock starts at the line it answers (its parent: your prompt or a
-// tool result) and stops at its last line. Time to first token = until its first line, minus the thinking time Claude
-// Code records; "generation" = output tokens / the rest. Thinking and tool-input speeds use the durations it logs.
-func (s *scan) addSpeeds(reps *ordered[replyKey, reply], uuidTS map[string]string) {
-	for _, k := range reps.keys {
-		r := reps.m[k]
-		t0t, ok := parseTime(uuidTS[r.parent])
-		if !ok {
-			continue
-		}
-		t0, first, last := unixSeconds(t0t), slices.Min(r.ts), slices.Max(r.ts)
-		dur := last - t0
-		if r.out < 200 || dur < 1 || dur > 600 {
-			continue
-		}
-		sp := s.speed.at(r.model)
-		sp.e2e = append(sp.e2e, float64(r.out)/dur)
-		ttft := (first - t0) - float64(r.thinkMs)/1000
-		if 0 < ttft && ttft < 60 {
-			sp.ttft = append(sp.ttft, ttft)
-			if dur-ttft > 0.5 {
-				sp.gen = append(sp.gen, float64(r.out)/(dur-ttft))
-			}
-		}
-		if r.thinkMs > 500 && r.think > 50 {
-			sp.think = append(sp.think, float64(r.think)/(float64(r.thinkMs)/1000))
-		}
-		if r.toolMs > 500 && r.out-r.think > 100 {
-			sp.tool = append(sp.tool, float64(r.out-r.think)/(float64(r.toolMs)/1000))
-		}
-	}
 }
 
 var ledgerHeader = []string{"date", "model", "app", "input", "output", "cache_write", "cache_read", "replies"}

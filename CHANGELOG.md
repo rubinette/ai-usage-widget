@@ -1,5 +1,12 @@
 # 更新紀錄
 
+## 2026.11.30.11
+
+- **精簡為實用 6 頁（五個核心頁加「Claude 費用」）**：保留「各家」、「Claude」、「Claude 額度」、「Claude 費用」、「Codex」、「Antigravity」，移除「Claude 趣味」、「Claude 花絮」、「Claude 日曆」、「Claude 洞察」與「Claude 速度」5 個次要統計頁（其餘未變，鎖定畫面、Siri 語音摘要、設定頁與 API 牌價功能皆完整保留）。
+- iPhone 端：`ios/AI Token 用量.js` 移除上述 5 頁函式與專用繪圖／格式化輔助函式，設定頁預覽與預覽器預設值同步改為 6 頁（總行數從 1,452 降為 1,166 行）；原本寫在 Parameter 的舊頁名不再指向已刪除的頁面（`Claude 趣味` 等含 `Claude` 者對應到「Claude」用量頁，其餘退回「各家」）。
+- Mac 端：`mac/export.go`、`mac/summary.go` 移除不再使用的逐字稿解析（工具呼叫、專案資料夾名稱、權限決定、思考時間、壓縮、中斷與回覆速度時間戳）與 16 個 `ai-usage.json` 輸出欄位，不再讀取或寫入專案資料夾名稱至 iCloud；`retiredPages` 加入這 5 個舊頁名，下次匯出時自動清除 iCloud 裡多餘的頁面腳本複本。全部原始碼檔案從 4,931 行降為 4,219 行（減少 712 行），並重編 `mac/ai-usage-widget`（6.3M）與清理 `docs/images/widgets/` 下 15 張舊頁面模擬圖、更新 `README.md` 與 `CLAUDE.md`。
+- 驗證：`cd mac && go test -count=1 ./...` 與 `bash mac/build.sh --check` 全數通過。比對重構前後 `full` 與 `fallback` golden test 的 18 個保留 JSON 欄位與 `.csv` 帳本，數值與位元組差異為 0，且 `full/want/widget/` 產出 6 份預期腳本。`node --check --input-type=module < "ios/AI Token 用量.js"` 通過，以 Node 腳本驗證保留 6 頁 × 3 尺寸、尺規、鎖定畫面、主題、缺資料提示與 Siri 共 38 組情境的 widget 樹與 `DrawContext` 繪圖指令差異為 0 行，App 設定頁預覽確認列出 6 頁。無頭 Chrome 預覽預設 6 頁在 `402x874`、`466x678`、`375x812` 各 18 個小工具與鎖定畫面 3 個小工具全數 `title=done`、`over=0`。
+
 ## 2026.11.30.10
 
 - **精簡 Go 與 iPhone 腳本的重複程式碼（功能與介面不變）**：三個受影響的原始碼檔案合計減少 112 行（2,066 → 1,954 行），`ai-usage.json` 格式與所有小工具畫面完全不變。

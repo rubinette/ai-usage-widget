@@ -180,7 +180,10 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts]) *antigra
 		Today:    rangeTotals(rows, max0, max0),
 		Lifetime: lifetime,
 		Peak:     peak,
-		Models:   topCounts(&byModel, 5),
+		Models:   [][2]any{},
+	}
+	for _, m := range byModel.top(5, func(v *int64) float64 { return float64(*v) }) {
+		u.Models = append(u.Models, [2]any{m, *byModel.m[m]})
 	}
 	if !hasUsage {
 		return u

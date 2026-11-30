@@ -1,5 +1,4 @@
 {
- "active_days": 3,
  "antigravity": {
   "best_streak": 0,
   "daily": [],
@@ -39,11 +38,6 @@
   }
  },
  "best_streak": 2,
- "busiest": {
-  "actual": 2500,
-  "cache": 151800,
-  "date": "2026-02-01"
- },
  "calendar": [
   [
    "2025-09-01",
@@ -1081,125 +1075,6 @@
   }
  ],
  "generated": "2026-03-01T00:30:00+08:00",
- "hours": [
-  [
-   3,
-   1460
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   1,
-   500
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   1,
-   700
-  ]
- ],
- "insights": {
-  "branches": 1,
-  "compact_tokens_median": 0,
-  "prompts": 3,
-  "speed": [],
-  "stop_end_turn": 3,
-  "stop_tool_use": 2,
-  "sub_models": [],
-  "think_ms_median": 1200,
-  "think_ms_p90": 1200,
-  "thinking_tokens": 100,
-  "tool_errors": 0,
-  "tool_results": 2,
-  "versions": [
-   "2.1.10",
-   "2.1.10",
-   1
-  ],
-  "write_1h": 1800,
-  "write_5m": 3600
- },
  "last30": {
   "actual": 4683,
   "cache": 288400,
@@ -1212,29 +1087,6 @@
  },
  "lifetime": 293083,
  "limits": [],
- "longest_reply": [
-  900,
-  "2026-03-01"
- ],
- "longest_session": [
-  4,
-  "src-app",
-  "2026-03-01"
- ],
- "models": [
-  [
-   "claude-haiku-5-5",
-   154300
-  ],
-  [
-   "claude-opus-5-5",
-   94677
-  ],
-  [
-   "claude-opus-4-1",
-   44106
-  ]
- ],
  "others": [
   {
    "limits": [],
@@ -1260,21 +1112,11 @@
   "replies": 0,
   "total": 0
  },
- "projects": [
-  [
-   "src-app",
-   293083,
-   5
-  ]
- ],
  "range": [
   "2026-01-31",
   "2026-03-01"
  ],
- "sessions": 2,
  "streak": 2,
- "subagent_replies": 0,
- "thinking_blocks": 1,
  "today": {
   "actual": 1475,
   "cache": 96600,
@@ -1284,32 +1126,5 @@
   "output": 1460,
   "replies": 3,
   "total": 98075
- },
- "today_span": [
-  "00:00",
-  "00:20"
- ],
- "tool_calls": 2,
- "tools": [
-  [
-   "Edit",
-   1
-  ],
-  [
-   "Bash",
-   1
-  ]
- ],
- "unpriced_models": [
-  "claude-opus-4-1"
- ],
- "weekdays": [
-  0,
-  0,
-  0,
-  0,
-  0,
-  1,
-  4
- ]
+ }
 }

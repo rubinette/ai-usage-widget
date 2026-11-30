@@ -3,8 +3,7 @@
 // icon-color: deep-brown; icon-glyph: chart-bar;
 // AI 用量小工具（支援 Claude Code、Codex、Antigravity CLI）。資料來自 Mac 上 ~/.ai-usage-widget/ai-usage-widget export
 // 寫到 iCloud Drive 的 ai-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」（各家）或「AI Token 用量・<頁名>」（Claude、Claude 額度、Claude 趣味、Claude 花絮、
-// Claude 日曆、Claude 洞察、Claude 速度、Claude 費用、Codex、Antigravity）。
+// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」（各家）或「AI Token 用量・<頁名>」（Claude、Claude 額度、Claude 費用、Codex、Antigravity）。
 
 const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "ai-usage.json");
@@ -27,7 +26,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.10";
+const VERSION = "2026.11.30.11";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -99,20 +98,11 @@ function change(cur, prev) {
   const p = Math.round((cur / prev - 1) * 100);
   return (p >= 0 ? "↑" : "↓") + Math.abs(p) + "%";
 }
-function num(n) { return Number(n).toLocaleString("en-US"); }
 function usd(n) { return "$" + Math.round(n).toLocaleString("en-US"); }
 function md(s) { return s.slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/"); }
 function fmtDate(d, format) { const df = new DateFormatter(); df.dateFormat = format; return df.string(d instanceof Date ? d : new Date(d)); }
 function shortTime(iso) { return fmtDate(iso, "M/d HH:mm"); }
 function hhmm(d) { return fmtDate(d, "HH:mm"); }
-function hourName(h) {
-  if (h === 0) return "午夜 12 點";
-  if (h < 6) return "凌晨 " + h + " 點";
-  if (h < 12) return "上午 " + h + " 點";
-  if (h === 12) return "中午 12 點";
-  if (h < 18) return "下午 " + (h - 12) + " 點";
-  return "晚上 " + (h - 12) + " 點";
-}
 
 // weight: "bold" | "round" (big rounded numbers) | undefined
 function label(stack, text, size, color, weight) {
@@ -300,7 +290,7 @@ function fillRoundRect(dc, x, y, w, h, r, color) {
 }
 function bars(values, color, w, h, highlight, ticks) {
   const dc = newImage(w, h + (ticks ? 12 : 0));
-  const max = Math.max(...values, 1), gap = !ticks && values.length <= 24 ? 2.5 : 2;
+  const max = Math.max(...values, 1), gap = 2;
   const bw = (w - gap * (values.length - 1)) / values.length;
   values.forEach((v, i) => {
     const bh = Math.max(v > 0 ? 2 : 0, (v / max) * h);
@@ -317,11 +307,6 @@ function bars(values, color, w, h, highlight, ticks) {
     });
   }
   return dc.getImage();
-}
-function hourChart(w, d, cw, ch) {
-  const vals = d.hours.map(x => x[0]);
-  addImg(w, bars(vals, C.cache, cw, ch, vals.indexOf(Math.max(...vals)), [[0, "0"], [6, "6"], [12, "12"], [18, "18"], [23, "23"]]),
-    cw, ch + 12);
 }
 function progress(width, pct, color, h, track = C.track) {
   const dc = newImage(width, h);
@@ -533,106 +518,6 @@ function antigravityPage(w, d, family) {
   });
 }
 
-function funPage(w, d, family) {
-  if (!d.hours || !d.busiest) return oldData(w, "Claude 趣味", d);
-  const vals = d.hours.map(x => x[0]);
-  const peak = vals.indexOf(Math.max(...vals));
-  const days = ["一", "二", "三", "四", "五", "六", "日"];
-  const wk = d.weekdays || [];
-  const topDay = wk.indexOf(Math.max(...wk));
-  const saved = d.cost_nocache_usd ? Math.round((1 - d.cost_usd / d.cost_nocache_usd) * 100) : 0;
-  if (family === "small") {
-    header(w, d, "Claude 趣味");
-    w.addSpacer(6);
-    label(w, "連續使用", 10, C.actual, "bold");
-    label(w, d.streak + " 天", 26, C.text, "round");
-    label(w, "30 天裡用了 " + d.active_days + " 天", 9, C.dim);
-    w.addSpacer();
-    const r = w.addStack();
-    r.centerAlignContent();
-    label(r, "快取省下 ", 10, C.dim);
-    label(r, saved + "%", 13, C.cache, "round");
-    w.addSpacer(4);
-    const cw = contentWidth(family);
-    addImg(w, bars(vals, C.cache, cw, 18, peak), cw, 18);
-    return;
-  }
-  const cw = contentWidth(family);
-  header(w, d, "Claude 趣味統計");
-  w.addSpacer(6);
-  tiles(w, [
-    ["連續使用", d.streak + " 天", "30 天用了 " + d.active_days + " 天", C.actual],
-    ["最常用的時段", hourName(peak), "最常在星期" + days[topDay], C.actual],
-    ["快取省下", saved + "%", "估 " + usd(d.cost_usd) + "／" + usd(d.cost_nocache_usd), C.cache],
-  ], cw);
-  w.addSpacer(family === "large" ? 16 : 6);
-  if (family === "large") { label(w, "一天裡各時段的回覆數", 12, C.dim, "bold"); w.addSpacer(6); }
-  hourChart(w, d, cw, family === "large" ? 56 : 28);
-  if (family === "medium") { w.addSpacer(); return; }
-
-  w.addSpacer();
-  tiles(w, [
-    ["最忙的一天", md(d.busiest.date), "實際 " + fmt(d.busiest.actual), C.actual],
-    ["最長的一次回覆", fmt((d.longest_reply || [0])[0]) + " token", "一次寫出的量", C.actual],
-  ], cw, 20);
-  w.addSpacer(8);
-  const top = (d.projects || [])[0];
-  tile(w, "最常待的專案", top ? top[0] : "—", top ? num(top[2]) + " 次回覆" : "", C.cache, cw, 17);
-}
-
-const TOOL_NAMES = {
-  Bash: "終端機指令", Read: "讀檔", Edit: "改檔", Write: "寫新檔", Grep: "搜尋程式碼", Glob: "找檔案",
-  control: "操作模擬器", Monitor: "盯著背景工作", Agent: "派出子代理", SubagentHandback: "子代理交回",
-  WebSearch: "上網搜尋", WebFetch: "讀網頁", ToolSearch: "找工具", TaskStop: "停止背景工作",
-  Artifact: "發布頁面", Skill: "叫用技能", advisor: "請教顧問",
-};
-function morePage(w, d, family) {
-  if (!d.tools) return oldData(w, "Claude 花絮", d);
-  const L = d.last30;
-  const vals = (d.hours || []).map(x => x[0]);
-  const allR = vals.reduce((a, b) => a + b, 0) || 1;
-  const night = Math.round(vals.slice(0, 6).reduce((a, b) => a + b, 0) / allR * 100);
-  const perDay = Math.round(d.tool_calls / Math.max(1, d.active_days));
-  const subShare = Math.round(d.subagent_replies / allR * 100);
-  const tools = d.tools.map(([n, c]) => [TOOL_NAMES[n] || n, c]);
-  if (family === "small") {
-    header(w, d, "Claude 花絮");
-    w.addSpacer(6);
-    label(w, "動手次數", 10, C.actual, "bold");
-    label(w, fmt(d.tool_calls), 26, C.text, "round");
-    label(w, "每天約 " + num(perDay) + " 次", 9, C.dim);
-    w.addSpacer();
-    label(w, "最常：" + tools[0][0] + " " + fmt(tools[0][1]), 10, C.text);
-    w.addSpacer(2);
-    const r = w.addStack();
-    r.centerAlignContent();
-    label(r, "夜貓指數 ", 10, C.dim);
-    label(r, night + "%", 13, C.cache, "round");
-    return;
-  }
-  const cw = contentWidth(family);
-  header(w, d, "Claude 花絮");
-  w.addSpacer(6);
-  tiles(w, [
-    ["動手次數", fmt(d.tool_calls), "每天約 " + num(perDay) + " 次", C.actual],
-    ["對話", d.sessions + " 個", "子代理回覆占 " + subShare + "%", C.actual],
-    ["夜貓指數", night + "%", "凌晨 0–5 點的回覆", C.cache],
-  ], cw);
-  w.addSpacer(family === "large" ? 16 : 7);
-  if (family === "large") { label(w, "最常用的工具", 12, C.dim, "bold"); w.addSpacer(6); }
-  const n = family === "large" ? 4 : 3, rh = family === "large" ? 22 : 15;
-  addImg(w, rankBars(tools.slice(0, n), cw, rh, family === "large" ? 96 : 84, fmt, family === "large" ? 12 : 10), cw, rh * n);
-  if (family === "medium") { w.addSpacer(); return; }
-
-  w.addSpacer();
-  const ls = d.longest_session || [0, "", ""];
-  const books = L.output / 100000;
-  tiles(w, [
-    ["最長的對話", num(ls[0]) + " 次回覆", (ls[1] || "") + (ls[2] ? "・" + md(ls[2]) : ""), C.actual],
-    ["30 天寫出", (books >= 10 ? Math.round(books) : books.toFixed(1)) + " 本書", "一本 10 萬字粗估", C.cache],
-  ], cw, 20);
-}
-
 // At the current pace, how full the window will be when it resets (null when too early to tell).
 function pace(x, windowHours) {
   if (!x.resets) return null;
@@ -827,7 +712,7 @@ function othersPage(w, d, family) {
   if (top) label(w, "最滿 " + (top.pool.models || top.pool.name) + " " + top.x.label + "・" + poolReset(top.x), 9, C.dim);
 }
 
-// ---- 日曆：半年熱力圖 ----
+// ---- 半年熱力圖 ----
 function calendarGrid(cal, weeks, width, gap, showMonths, hex = "#d97757") {
   const cell = (width - gap * (weeks - 1)) / weeks;
   const top = showMonths ? 13 : 0;
@@ -858,65 +743,6 @@ function calendarGrid(cal, weeks, width, gap, showMonths, hex = "#d97757") {
     }
   }
   return dc.getImage();
-}
-function calendarPage(w, d, family) {
-  if (!d.calendar) return oldData(w, "Claude 日曆", d);
-  const cal = d.calendar;
-  if (family === "small") {
-    header(w, d, "Claude 日曆");
-    w.addSpacer(6);
-    const cw = contentWidth(family);
-    const img = calendarGrid(cal.slice(-84), 12, cw, 2, false);
-    addImg(w, img, cw, img.size.height);
-    w.addSpacer();
-    const r = w.addStack();
-    r.centerAlignContent();
-    label(r, "連續 ", 10, C.dim);
-    label(r, d.streak + " 天", 13, C.actual, "round");
-    label(r, "・最長 " + d.best_streak, 10, C.dim);
-    return;
-  }
-  const cw = contentWidth(family);
-  const active = cal.filter(x => x[1] > 0).length;
-  header(w, d, "Claude 日曆");
-  w.addSpacer(family === "large" ? 10 : 6);
-  if (family === "large") {
-    tiles(w, [
-      ["目前連續", d.streak + " 天", "今天也有用", C.actual],
-      ["最長連續", (d.best_streak || d.streak) + " 天", "有紀錄以來", C.actual],
-      ["半年用了", active + " 天", "共 " + cal.length + " 天", C.cache],
-    ], cw);
-    w.addSpacer(14);
-  }
-  // Large: 20 weeks so the squares are bigger and easier to read; medium fits half a year.
-  const weeks = family === "large" ? 20 : 26;
-  const img = calendarGrid(cal.slice(-(weeks * 7)), weeks, cw, family === "large" ? 3 : 2, true);
-  addImg(w, img, cw, img.size.height);
-  if (family === "large") w.addSpacer(); else w.addSpacer(4);  // large: legend sits at the bottom
-  if (family === "medium") {
-    label(w, "近半年用了 " + active + " 天・目前連續 " + d.streak + " 天・最長 " + (d.best_streak || d.streak) + " 天", 10, C.dim);
-    w.addSpacer();
-    return;
-  }
-  // Busiest week of the half year.
-  let best = [0, 0];
-  for (let i = 0; i + 7 <= cal.length; i += 7) {
-    const sum = cal.slice(i, i + 7).reduce((a, x) => a + x[1], 0);
-    if (sum > best[0]) best = [sum, i];
-  }
-  const legend = w.addStack();
-  legend.centerAlignContent();
-  label(legend, "最忙的一週：" + md(cal[best[1]][0]) + " 起，實際使用 " + fmt(best[0]), 11, C.text);
-  legend.addSpacer();
-  label(legend, "少 ", 9, C.dim);
-  [0.3, 0.5, 0.75, 1].forEach(a => {
-    const dc = newImage(10, 10);
-    fillRoundRect(dc, 0, 0, 10, 10, 2.2, new Color("#d97757", a));
-    addImg(legend, dc.getImage(), 10, 10);
-    legend.addSpacer(2);
-  });
-  label(legend, " 多", 9, C.dim);
-  w.addSpacer();
 }
 
 // ---- 鎖定畫面（iOS 16 以上：圓形、長方形、單行） ----
@@ -977,116 +803,10 @@ function spokenSummary(d) {
   return "Claude 狀態：" + parts.join("；") + "。";
 }
 
-// ---- 洞察：每則回覆背後發生了什麼（近 30 天） ----
 function modelName(m) {
   const x = String(m).replace("claude-", "").split("-");
   return x[0].charAt(0).toUpperCase() + x[0].slice(1) + " " + x.slice(1).join(".");
 }
-function pct(a, b) { return b ? Math.round(a / b * 1000) / 10 : 0; }
-function insightPage(w, d, family) {
-  const i = d.insights;
-  if (!i || !i.prompts) return oldData(w, "Claude 洞察", d);
-  const L = d.last30;
-  const perPrompt = Math.round(L.replies / i.prompts);
-  const toolsPerTurn = i.stop_end_turn ? Math.round(i.stop_tool_use / i.stop_end_turn) : 0;
-  const thinkShare = Math.round(pct(i.thinking_tokens, L.output));
-  const okRate = i.tool_results ? Math.round((1 - i.tool_errors / i.tool_results) * 1000) / 10 : 100;
-  const sec = ms => (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + " 秒";
-  if (family === "small") {
-    header(w, d, "Claude 洞察");
-    w.addSpacer(6);
-    label(w, "你說一句，它回", 10, C.actual, "bold");
-    label(w, perPrompt + " 次", 26, C.text, "round");
-    label(w, "近 30 天 " + num(i.prompts) + " 句話", 9, C.dim);
-    w.addSpacer();
-    const r = w.addStack();
-    r.centerAlignContent();
-    label(r, "思考占輸出 ", 10, C.dim);
-    label(r, thinkShare + "%", 13, C.cache, "round");
-    return;
-  }
-  const cw = contentWidth(family);
-  header(w, d, "Claude 洞察");
-  w.addSpacer(6);
-  tiles(w, [
-    ["你說一句，它回", perPrompt + " 次", "近 30 天 " + num(i.prompts) + " 句話", C.actual],
-    ["思考占輸出", thinkShare + "%", "中位數想 " + sec(i.think_ms_median), C.cache],
-    ["工具成功率", okRate + "%", num(i.tool_errors) + " 次出錯", okRate >= 97 ? C.good : C.warn],
-  ], cw);
-  if (family === "medium") {
-    w.addSpacer(8);
-    label(w, "每回合平均動手 " + toolsPerTurn + " 次・被你中斷 " + (i.interrupts || 0) + " 次・壓縮對話 " + (i.compactions || 0) + " 次", 10, C.dim);
-    const top = (i.sub_models || [])[0], subTotal = (i.sub_models || []).reduce((a, x) => a + x[1], 0);
-    if (top) {
-      w.addSpacer(3);
-      label(w, "子代理最常用 " + modelName(top[0]) + "（" + Math.round(top[1] / subTotal * 100) + "%）・自動核准 " + num(i.perm_accept || 0) + " 次", 10, C.dim);
-    }
-    w.addSpacer();
-    return;
-  }
-  w.addSpacer(8);
-  label(w, "子代理用的模型", 12, C.dim, "bold");
-  w.addSpacer(4);
-  const sm = (i.sub_models || []).slice(0, 3).map(([m, n]) => [modelName(m), n]);
-  if (sm.length) addImg(w, rankBars(sm, cw, 18, 96, num, 12), cw, 18 * sm.length);
-  w.addSpacer();
-  const v = i.versions || [];
-  tiles(w, [
-    ["自動核准", num(i.perm_accept || 0) + " 次", "你親手核准 " + num(i.perm_user || 0) + "・擋下 " + num(i.perm_reject || 0), C.good],
-    ["壓縮對話", (i.compactions || 0) + " 次", "通常在 " + fmt(i.compact_tokens_median || 0) + " token 時", C.cache],
-  ], cw, 16);
-  w.addSpacer(6);
-  tiles(w, [
-    ["每回合動手", toolsPerTurn + " 次", "被你中斷 " + (i.interrupts || 0) + " 次", C.actual],
-    ["Claude Code 版本", v.length ? v[2] + " 個" : "—", v.length ? v[0] + " → " + v[1] : "", C.actual],
-  ], cw, 16);
-}
-
-// ---- 速度：各模型 tok/s（近 30 天中位數） ----
-// speed rows: [model, replies, end-to-end, generation, time to first token (s), thinking, tool input]
-function speedPage(w, d, family) {
-  const sp = ((d.insights || {}).speed || []).filter(x => x[3]);
-  if (!sp.length) return oldData(w, "Claude 速度", d);
-  const main = sp[0], fastest = sp.slice().sort((a, b) => b[3] - a[3])[0];
-  const tps = n => n === null || n === undefined ? "—" : Math.round(n) + "";
-  if (family === "small") {
-    header(w, d, "Claude 速度");
-    w.addSpacer(6);
-    label(w, modelName(main[0]) + " 生成", 10, C.actual, "bold");
-    const r = w.addStack();
-    r.centerAlignContent();
-    label(r, tps(main[3]), 28, C.text, "round");
-    r.addSpacer(3);
-    label(r, "tok/s", 11, C.dim, "bold");
-    label(w, "等第一個字 " + main[4] + " 秒", 9, C.dim);
-    w.addSpacer();
-    label(w, "最快：" + modelName(fastest[0]) + " " + tps(fastest[3]), 10, C.text);
-    return;
-  }
-  const cw = contentWidth(family);
-  header(w, d, "Claude 速度");
-  w.addSpacer(family === "large" ? 10 : 6);
-  if (family === "large") {
-    tiles(w, [
-      ["最常用・" + modelName(main[0]), tps(main[3]) + " tok/s", num(main[1]) + " 次回覆", C.actual],
-      ["最快・" + modelName(fastest[0]), tps(fastest[3]) + " tok/s", "生成速度", C.good],
-      ["等第一個字", main[4] + " 秒", modelName(main[0]) + " 中位數", C.cache],
-    ], cw, 20);
-    w.addSpacer(14);
-    label(w, "生成速度（tok/s，扣掉等第一個字的時間）", 12, C.dim, "bold");
-    w.addSpacer(6);
-  }
-  const n = family === "large" ? 5 : 4, rh = family === "large" ? 22 : 21;
-  const list = sp.slice(0, n).map(x => [modelName(x[0]), x[3]]);
-  addImg(w, rankBars(list, cw, rh, family === "large" ? 96 : 90, v => Math.round(v) + "", family === "large" ? 12 : 11), cw, rh * list.length);
-  if (family === "medium") { w.addSpacer(); label(w, "中位數・近 30 天・tok/s", 9, C.dim); return; }
-  w.addSpacer();
-  sp.slice(0, 2).forEach(x => {
-    label(w, modelName(x[0]) + "　思考 " + tps(x[5]) + "・工具輸入 " + tps(x[6]) + "・含等待 " + tps(x[2]) + " tok/s", 11, C.dim);
-    w.addSpacer(3);
-  });
-}
-
 // ---- 費用：照 API 牌價換算的費用（近 30 天，與訂閱月費比較） ----
 // costs: daily [[date, usd]] × 30, models [[model, usd]], months [[YYYY-MM, usd, days with data]]
 function costPage(w, d, family) {
@@ -1230,7 +950,7 @@ async function selfUpdate() {
   r.timeoutInterval = 20;
   const code = await r.loadString();
   if (!code.includes("Script.setWidget") || !code.includes("const VERSION")) throw new Error("下載的內容不像這個小工具");
-  // A page copy ("AI Token 用量・Claude 速度") updates the main script; the Mac rewrites the copies from it.
+  // A page copy ("AI Token 用量・Claude 費用") updates the main script; the Mac rewrites the copies from it.
   const own = module.filename;
   const target = fm.fileName(own).includes("・") ? fm.joinPath(fm.documentsDirectory(), MAIN_SCRIPT + ".js") : own;
   fm.writeString(target, code);
@@ -1332,8 +1052,7 @@ async function settingsPage(data) {
 }
 
 // ---------- 主程式 ----------
-const PAGES = [["各家", othersPage], ["Claude", usagePage], ["Claude 額度", limitsPage], ["Claude 趣味", funPage], ["Claude 花絮", morePage],
-  ["Claude 日曆", calendarPage], ["Claude 洞察", insightPage], ["Claude 速度", speedPage], ["Claude 費用", costPage], ["Codex", codexPage],
+const PAGES = [["各家", othersPage], ["Claude", usagePage], ["Claude 額度", limitsPage], ["Claude 費用", costPage], ["Codex", codexPage],
   ["Antigravity", antigravityPage]];
 // Page copies made by the Mac are named "AI Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
@@ -1344,20 +1063,15 @@ function pageFromName() {
   return i >= 0 ? n.slice(i + 1) : "";
 }
 // The specific pages come first, so "Claude 額度" is the limits page and only a bare "Claude" is the usage page.
-// Nothing at all (the main script, "AI Token 用量") is every provider's limits. Old Parameters (趣味, 更多, 各家, 用量…) still work.
+// Nothing at all (the main script, "AI Token 用量") is every provider's limits. Old Parameters (額度, 各家, 用量…) still work.
 function pickPage(param) {
   const p = String(param || "").replace(/\s+/g, "").toLowerCase();
   if (p.includes("尺規") || p.includes("ruler")) return rulerPage;
   if (p.includes("費用") || p.includes("cost")) return costPage;
-  if (p.includes("速度") || p.includes("speed")) return speedPage;
-  if (p.includes("洞察") || p.includes("insight")) return insightPage;
-  if (p.includes("日曆") || p.includes("calendar")) return calendarPage;
   if (p.includes("antigravity") || p.includes("agy")) return antigravityPage;
   if (p.includes("codex")) return codexPage;
   if (["各家", "chatgpt", "gemini"].some(k => p.includes(k))) return othersPage;
   if (p.includes("額度") || p.includes("limit")) return limitsPage;
-  if (["更多", "花絮", "more"].some(k => p.includes(k))) return morePage;
-  if (p.includes("趣") || p.includes("fun")) return funPage;
   if (["claude", "用量", "usage"].some(k => p.includes(k))) return usagePage;
   return othersPage;
 }

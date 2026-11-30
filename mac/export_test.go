@@ -275,7 +275,7 @@ func TestSkipPages(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.state, widgetScript), js, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, old := range []string{"AI Token 用量・Codex.js", "AI Token 用量・趣味.js"} {
+	for _, old := range []string{"AI Token 用量・Codex.js", "AI Token 用量・趣味.js", "AI Token 用量・Claude 趣味.js", "AI Token 用量・Claude 速度.js"} {
 		if err := os.WriteFile(filepath.Join(e.widget, old), js, 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -284,9 +284,7 @@ func TestSkipPages(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := files(t, e.widget)
-	want := []string{"AI Token 用量.js", "AI Token 用量・Claude.js", "AI Token 用量・Claude 額度.js", "AI Token 用量・Claude 趣味.js",
-		"AI Token 用量・Claude 花絮.js", "AI Token 用量・Claude 日曆.js", "AI Token 用量・Claude 洞察.js", "AI Token 用量・Claude 速度.js",
-		"AI Token 用量・Claude 費用.js"}
+	want := []string{"AI Token 用量.js", "AI Token 用量・Claude.js", "AI Token 用量・Claude 額度.js", "AI Token 用量・Claude 費用.js"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

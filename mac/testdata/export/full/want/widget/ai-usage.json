@@ -1,5 +1,4 @@
 {
- "active_days": 23,
  "antigravity": {
   "best_streak": 2,
   "daily": [
@@ -781,11 +780,6 @@
   }
  },
  "best_streak": 8,
- "busiest": {
-  "actual": 23535,
-  "cache": 1079278,
-  "date": "2026-11-29"
- },
  "calendar": [
   [
    "2026-06-02",
@@ -2590,165 +2584,6 @@
   }
  ],
  "generated": "2026-11-30T15:04:05+08:00",
- "hours": [
-  [
-   7,
-   5784
-  ],
-  [
-   3,
-   5395
-  ],
-  [
-   3,
-   4772
-  ],
-  [
-   5,
-   5908
-  ],
-  [
-   1,
-   2908
-  ],
-  [
-   38,
-   5999
-  ],
-  [
-   7,
-   4595
-  ],
-  [
-   3,
-   3175
-  ],
-  [
-   5,
-   2898
-  ],
-  [
-   7,
-   8158
-  ],
-  [
-   7,
-   12794
-  ],
-  [
-   9,
-   7305
-  ],
-  [
-   2,
-   1828
-  ],
-  [
-   7,
-   6887
-  ],
-  [
-   7,
-   6779
-  ],
-  [
-   3,
-   4970
-  ],
-  [
-   2,
-   2510
-  ],
-  [
-   0,
-   0
-  ],
-  [
-   4,
-   5861
-  ],
-  [
-   4,
-   3100
-  ],
-  [
-   2,
-   2779
-  ],
-  [
-   13,
-   8506
-  ],
-  [
-   2,
-   3062
-  ],
-  [
-   13,
-   8099
-  ]
- ],
- "insights": {
-  "api_errors": 2,
-  "branches": 3,
-  "compact_tokens_median": 150000,
-  "compactions": 3,
-  "interrupts": 2,
-  "perm_?": 1,
-  "perm_accept": 2,
-  "perm_reject": 1,
-  "perm_user": 1,
-  "prompts": 81,
-  "speed": [
-   [
-    "claude-opus-5-5",
-    52,
-    41.4,
-    50.4,
-    3.3,
-    88.9,
-    869.3
-   ],
-   [
-    "claude-sonnet-5-5",
-    37,
-    36.5,
-    31.6,
-    3,
-    83.3,
-    null
-   ]
-  ],
-  "stop_None": 1,
-  "stop_end_turn": 78,
-  "stop_max_tokens": 1,
-  "stop_refusal": 1,
-  "stop_stop_sequence": 1,
-  "stop_tool_use": 72,
-  "sub_models": [
-   [
-    "claude-sonnet-5-5",
-    1
-   ],
-   [
-    "claude-haiku-5-5",
-    1
-   ]
-  ],
-  "think_ms_median": 1200,
-  "think_ms_p90": 4200,
-  "thinking_tokens": 8704,
-  "timeouts": 1,
-  "tool_errors": 2,
-  "tool_results": 70,
-  "versions": [
-   "2.0.77",
-   "2.1.11",
-   4
-  ],
-  "write_1h": 110377,
-  "write_5m": 120833
- },
  "last30": {
   "actual": 153309,
   "cache": 5519415,
@@ -2842,37 +2677,6 @@
    "source": "cli"
   }
  ],
- "longest_reply": [
-  3400,
-  "2026-11-24"
- ],
- "longest_session": [
-  36,
-  "src-foo",
-  "2026-11-30"
- ],
- "models": [
-  [
-   "claude-opus-5-5",
-   3136301
-  ],
-  [
-   "claude-sonnet-5-5",
-   1256115
-  ],
-  [
-   "claude-haiku-5-5",
-   448150
-  ],
-  [
-   "claude-opus-5",
-   321040
-  ],
-  [
-   "claude-opus-4-1",
-   175800
-  ]
- ],
  "others": [
   {
    "limits": [
@@ -2955,41 +2759,11 @@
   "replies": 9,
   "total": 139016
  },
- "projects": [
-  [
-   "src-foo",
-   4479911,
-   108
-  ],
-  [
-   "-opt-work-thing",
-   269196,
-   39
-  ],
-  [
-   "src-alpha",
-   175800,
-   2
-  ],
-  [
-   "src-beta",
-   175800,
-   2
-  ],
-  [
-   "~",
-   150282,
-   3
-  ]
- ],
  "range": [
   "2026-11-01",
   "2026-11-30"
  ],
- "sessions": 13,
  "streak": 12,
- "subagent_replies": 7,
- "thinking_blocks": 49,
  "today": {
   "actual": 4374,
   "cache": 103634,
@@ -2999,56 +2773,5 @@
   "output": 4331,
   "replies": 3,
   "total": 108008
- },
- "today_span": [
-  "09:15",
-  "14:58"
- ],
- "tool_calls": 70,
- "tools": [
-  [
-   "Read",
-   24
-  ],
-  [
-   "Bash",
-   21
-  ],
-  [
-   "Edit",
-   7
-  ],
-  [
-   "Grep",
-   6
-  ],
-  [
-   "Glob",
-   6
-  ],
-  [
-   "navigate",
-   2
-  ],
-  [
-   "set_title",
-   2
-  ],
-  [
-   "Write",
-   1
-  ]
- ],
- "unpriced_models": [
-  "claude-unknown-1"
- ],
- "weekdays": [
-  20,
-  9,
-  10,
-  17,
-  10,
-  22,
-  66
- ]
+ }
 }
