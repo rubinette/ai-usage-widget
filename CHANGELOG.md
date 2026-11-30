@@ -1,5 +1,14 @@
 # 更新紀錄
 
+## 2026.11.30.6
+
+- **顯示 Claude Code 資料的頁面，名稱都有「Claude」**：「編輯小工具」的 Script 清單裡，Claude 的頁面改名為「AI Token 用量・Claude」（用量）、「Claude 額度」、「Claude 趣味」、「Claude 花絮」（原「更多」，跟頁面標題一致）、「Claude 日曆」、「Claude 洞察」、「Claude 速度」、「Claude 費用」，不會再跟「Codex」、「Antigravity」搞混。小尺寸的標題也改成「Claude 趣味」等（中、大尺寸原本就有）。
+- **主腳本「AI Token 用量」改成「各家」頁**：沒填 Parameter 時並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的額度，不再另外放「AI Token 用量・各家」。原本用主腳本看 Claude 用量的小工具，請改選「AI Token 用量・Claude」。
+- **舊名的頁面腳本會被刪掉，小工具要重選一次 Script**：Mac 每次匯出都會刪掉「AI Token 用量・趣味／更多／額度／各家／日曆／洞察／速度／費用」，選了這些腳本的小工具會找不到腳本，請長按 →「編輯小工具」重新選。在 Parameter 填過的頁名（趣味、更多、額度、各家、用量…）照樣有效，另外多認得「花絮」與「Claude」。
+- 環境變數 `USAGE_WIDGET_SKIP_PAGES` 要改用新頁名（例如 `Claude 費用`）。
+- 更新：手機用一鍵更新；Mac 端 `git pull` 後重跑 `bash install.sh`（新的頁面腳本由 Mac 放好，兩邊都要更新）。
+- 驗證：`go test ./...` 全過，`TestSkipPages` 改成預先放一份「AI Token 用量・趣味.js」並確認被刪（拿掉刪除條件時這個測試會失敗）；golden test `full` 用 `-update` 重寫後，差異只有 8 份頁面腳本改名（內容逐位元組相同）。`bash mac/build.sh` 重編、`bash mac/build.sh --check` 通過，`node --check --input-type=module` 與 `bash -n install.sh doctor.sh` 通過。用 Node 載入腳本的 `pickPage()` 與 `pageFromName()`，11 個新腳本名與舊 Parameter（趣味、更多、額度、各家、用量、usage）都對到預期頁面，空白對到各家。把新的執行檔複製到暫存資料夾、預先放 8 份舊名腳本後實跑 `export`（暫存 `USAGE_WIDGET_DIR`，exit 0）：舊名全刪、留下主腳本與 10 份新頁面腳本（11 份內容相同），再跑一次腳本檔都沒被重寫。無頭 Chrome 預覽示範資料 11 頁 × 3 尺寸，在 `402x874` 與 `466x678` 各 33 個小工具全數 `title=done`、沒有紅框或「⚠」；小尺寸的「Claude 趣味」等標題：右上角是「N 分鐘前」時，`402x874` 維持 12pt、`466x678` 縮到 10.75pt；資料過時、右上角改顯示日期時會再縮（最小 8.75pt，`466x678`），都沒有超出。README 的小尺寸模擬圖沿用舊圖（標題還是舊頁名）：用無頭 Chrome 重截時 ✻ 與 ↻ 變成圓點、小字變大，跟中、大尺寸的圖不一致。
+
 ## 2026.11.30.5
 
 - **專案更名為「AI 用量小工具」（`ai-usage-widget`）並重整說明**：反映已同時支援 Claude Code（`claude`）、OpenAI Codex（`codex`）與 Antigravity（`agy`）三個 CLI。

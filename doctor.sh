@@ -68,7 +68,7 @@ fi
 
 echo
 if [ "$FAIL" = 0 ]; then
-  echo "Mac 端完成。接著在 iPhone：打開 Scriptable 等「AI Token 用量」出現 → 主畫面加 Scriptable 小工具 → 編輯小工具選這個腳本。"
+  echo "Mac 端完成。接著在 iPhone：打開 Scriptable 等「AI Token 用量」出現 → 主畫面加 Scriptable 小工具 → 編輯小工具選「AI Token 用量」（各家）或「AI Token 用量・Claude」等頁面腳本。"
 else
   echo "請先處理 [!!] 項目。"
 fi

@@ -97,6 +97,6 @@ echo
 echo "完成。Mac 每 5 分鐘把用量寫到 iCloud 的 Scriptable 資料夾（ai-usage.json）。"
 echo "第一次執行約需 10–30 秒；記錄在 $DEST/export.log。"
 if [ -d "$OLD_DEST" ] && [ "$OLD_DEST" != "$DEST" ]; then
-  echo "舊資料夾 $OLD_DEST 仍保留備份，確認新版正常運作後可自行刪除；iPhone 主畫面小工具請重新選擇「AI Token 用量」。"
+  echo "舊資料夾 $OLD_DEST 仍保留備份，確認新版正常運作後可自行刪除；iPhone 主畫面小工具請重新選擇「AI Token 用量」（各家）或「AI Token 用量・Claude」等頁面腳本。"
 fi
 echo "接著照 README 的「iPhone 端」把小工具加到主畫面。"

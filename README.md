@@ -14,8 +14,8 @@ Antigravity CLI 本機對話紀錄     ─┼─▶ ai-usage.json ─▶ Scripta
 claude、codex、agy 額度與 Codex  ─┘
 ```
 
-- **跨工具總覽與個別頁面**：「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的 5 小時與每週額度；「Codex」與「Antigravity」各有獨立的每日 token 用量頁。
-- **Claude Code 深度統計**：用量、趣味、更多、額度、日曆、速度、費用與洞察 8 頁統計本機 Claude Code CLI 紀錄（鎖定畫面與 Siri 語音摘要目前也報 Claude 的額度與今日 token 用量）。
+- **跨工具總覽與個別頁面**：「各家」（主腳本「AI Token 用量」）並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的 5 小時與每週額度；「Codex」與「Antigravity」各有獨立的每日 token 用量頁。
+- **Claude Code 深度統計**：Claude（用量）、Claude 額度、Claude 趣味、Claude 花絮、Claude 日曆、Claude 洞察、Claude 速度與 Claude 費用 8 頁統計本機 Claude Code CLI 紀錄，頁名都有「Claude」，在 Script 清單裡不會跟 Codex、Antigravity 的頁面搞混（鎖定畫面與 Siri 語音摘要目前也報 Claude 的額度與今日 token 用量）。
 
 ## 交給 AI 代理自動設定（推薦）
 
@@ -31,57 +31,57 @@ AI 代理會檢查環境、執行 `install.sh`、用 `doctor.sh` 驗證，再告
 
 1. 下載：`git clone https://github.com/rubinette/ai-usage-widget`，或按 Code → Download ZIP 解壓縮。
 2. Mac：在資料夾裡依序執行 `bash doctor.sh --pre`、`bash install.sh`、`bash doctor.sh --wait`（全部 `[OK]` 就完成）。
-3. iPhone：安裝 Scriptable，加一個 Scriptable 小工具，Script 直接選想看的頁面（例如「AI Token 用量・各家」或「AI Token 用量・速度」）。
+3. iPhone：安裝 Scriptable，加一個 Scriptable 小工具，Script 直接選想看的頁面（例如「AI Token 用量」看各家額度，或「AI Token 用量・Claude 速度」）。
 
 ## 會看到什麼
 
-小工具有十一頁，在「編輯小工具」的 **Script** 清單直接選：「AI Token 用量」是用量頁，其他頁是「AI Token 用量・<頁名>」（Mac 會自動放好這 10 份頁面腳本，內容與主腳本相同，只是依名稱決定頁面），不需要填 Parameter。每頁都有小、中、大三種尺寸。以前在 Parameter 填過頁名的小工具照樣有效，不必改。不想要頁面腳本可在 LaunchAgent 加環境變數 `USAGE_WIDGET_PAGE_SCRIPTS=0`。
+小工具有十一頁，在「編輯小工具」的 **Script** 清單直接選：「AI Token 用量」是各家額度頁，其他頁是「AI Token 用量・<頁名>」，顯示 Claude Code 資料的頁名都有「Claude」（Mac 會自動放好這 10 份頁面腳本，內容與主腳本相同，只是依名稱決定頁面），不需要填 Parameter。每頁都有小、中、大三種尺寸。以前在 Parameter 填過頁名的小工具照樣有效，不必改。不想要頁面腳本可在 LaunchAgent 加環境變數 `USAGE_WIDGET_PAGE_SCRIPTS=0`。
 
 | Script 名稱 | 頁面 | 適用工具 | 內容 |
 | --- | --- | --- | --- |
-| AI Token 用量・各家 | 各家方案額度 | Claude / Codex / Antigravity | Claude、ChatGPT（Codex）、Antigravity 的 5 小時與每週額度並排，各自的重置時間 |
+| AI Token 用量 | 各家方案額度 | Claude / Codex / Antigravity | Claude、ChatGPT（Codex）、Antigravity 的 5 小時與每週額度並排，各自的重置時間 |
 | AI Token 用量・Codex | Codex 用量 | Codex | Codex 每天用了多少 token：近 30 天與前 30 天比較、累計、連續天數、每日長條圖、半年熱力圖 |
 | AI Token 用量・Antigravity | Antigravity 用量 | Antigravity | Antigravity 每天用了多少 token：近 30 天與今天總量（含實際／快取明細）、累計、連續天數、每日長條圖、半年熱力圖 |
-| AI Token 用量 | 用量 | Claude Code | 近 30 天實際使用、快取、今天、每日長條圖、5 小時與每週額度 |
-| AI Token 用量・趣味 | 趣味統計 | Claude Code | 連續使用天數、最常用的時段、快取省下多少（依 API 定價估算）、最忙的一天 |
-| AI Token 用量・更多 | 花絮 | Claude Code | 工具呼叫次數與排行、對話數、夜貓指數、最長的對話、換算成幾本書 |
-| AI Token 用量・額度 | 方案額度 | Claude Code | 圓環儀表、即時倒數到重置、照目前速度重置前會用到多少 |
-| AI Token 用量・日曆 | 使用日曆 | Claude Code | 半年熱力圖（像 GitHub 的貢獻圖）、目前與最長連續天數、最忙的一週 |
-| AI Token 用量・速度 | 各模型 tok/s | Claude Code | 生成速度、等第一個字的時間、思考與工具輸入速度（近 30 天中位數） |
-| AI Token 用量・費用 | API 估價 | Claude Code | 照 API 牌價換算近 30 天值多少錢、是訂閱月費的幾倍、今天與本月、快取省下多少、各模型與各月份 |
-| AI Token 用量・洞察 | 背後的數據 | Claude Code | 你說一句 Claude 回幾次、思考占輸出多少、工具成功率、子代理用的模型、自動核准與壓縮次數、Claude Code 版本 |
+| AI Token 用量・Claude | 用量 | Claude Code | 近 30 天實際使用、快取、今天、每日長條圖、5 小時與每週額度 |
+| AI Token 用量・Claude 趣味 | 趣味統計 | Claude Code | 連續使用天數、最常用的時段、快取省下多少（依 API 定價估算）、最忙的一天 |
+| AI Token 用量・Claude 花絮 | 花絮 | Claude Code | 工具呼叫次數與排行、對話數、夜貓指數、最長的對話、換算成幾本書 |
+| AI Token 用量・Claude 額度 | 方案額度 | Claude Code | 圓環儀表、即時倒數到重置、照目前速度重置前會用到多少 |
+| AI Token 用量・Claude 日曆 | 使用日曆 | Claude Code | 半年熱力圖（像 GitHub 的貢獻圖）、目前與最長連續天數、最忙的一週 |
+| AI Token 用量・Claude 速度 | 各模型 tok/s | Claude Code | 生成速度、等第一個字的時間、思考與工具輸入速度（近 30 天中位數） |
+| AI Token 用量・Claude 費用 | API 估價 | Claude Code | 照 API 牌價換算近 30 天值多少錢、是訂閱月費的幾倍、今天與本月、快取省下多少、各模型與各月份 |
+| AI Token 用量・Claude 洞察 | 背後的數據 | Claude Code | 你說一句 Claude 回幾次、思考占輸出多少、工具成功率、子代理用的模型、自動核准與壓縮次數、Claude Code 版本 |
 
 另外還有**鎖定畫面小工具**（圓形、長方形、單行）與 **Siri 語音摘要**，見下方。
 
 以下是 11 頁 × 3 種尺寸的模擬圖（示範資料，非真實帳號）。實機字型寬度會略有不同。
 
-### 用量
+### Claude 用量
 
 | 小 | 中 | 大 |
 | :-: | :-: | :-: |
-| <img src="docs/images/widgets/1-usage-small.png" width="170" alt="用量・小"> | <img src="docs/images/widgets/1-usage-medium.png" width="340" alt="用量・中"> | <img src="docs/images/widgets/1-usage-large.png" width="340" alt="用量・大"> |
+| <img src="docs/images/widgets/1-usage-small.png" width="170" alt="Claude 用量・小"> | <img src="docs/images/widgets/1-usage-medium.png" width="340" alt="Claude 用量・中"> | <img src="docs/images/widgets/1-usage-large.png" width="340" alt="Claude 用量・大"> |
 
 iPhone 實機（中尺寸）：標題列右邊的 ↻ 表示整條標題列可以點，點了就在主畫面重新整理，不必打開 Scriptable（iOS 17 以上）。
 
 <img src="docs/images/app/home-medium-refresh.png" width="435" alt="iPhone 實機的用量頁中尺寸小工具，標題列右邊有重新整理圖示">
 
-### 趣味
+### Claude 趣味
 
 | 小 | 中 | 大 |
 | :-: | :-: | :-: |
-| <img src="docs/images/widgets/2-fun-small.png" width="170" alt="趣味・小"> | <img src="docs/images/widgets/2-fun-medium.png" width="340" alt="趣味・中"> | <img src="docs/images/widgets/2-fun-large.png" width="340" alt="趣味・大"> |
+| <img src="docs/images/widgets/2-fun-small.png" width="170" alt="Claude 趣味・小"> | <img src="docs/images/widgets/2-fun-medium.png" width="340" alt="Claude 趣味・中"> | <img src="docs/images/widgets/2-fun-large.png" width="340" alt="Claude 趣味・大"> |
 
-### 更多
-
-| 小 | 中 | 大 |
-| :-: | :-: | :-: |
-| <img src="docs/images/widgets/3-more-small.png" width="170" alt="更多・小"> | <img src="docs/images/widgets/3-more-medium.png" width="340" alt="更多・中"> | <img src="docs/images/widgets/3-more-large.png" width="340" alt="更多・大"> |
-
-### 額度
+### Claude 花絮
 
 | 小 | 中 | 大 |
 | :-: | :-: | :-: |
-| <img src="docs/images/widgets/6-limits-small.png" width="170" alt="額度・小"> | <img src="docs/images/widgets/6-limits-medium.png" width="340" alt="額度・中"> | <img src="docs/images/widgets/6-limits-large.png" width="340" alt="額度・大"> |
+| <img src="docs/images/widgets/3-more-small.png" width="170" alt="Claude 花絮・小"> | <img src="docs/images/widgets/3-more-medium.png" width="340" alt="Claude 花絮・中"> | <img src="docs/images/widgets/3-more-large.png" width="340" alt="Claude 花絮・大"> |
+
+### Claude 額度
+
+| 小 | 中 | 大 |
+| :-: | :-: | :-: |
+| <img src="docs/images/widgets/6-limits-small.png" width="170" alt="Claude 額度・小"> | <img src="docs/images/widgets/6-limits-medium.png" width="340" alt="Claude 額度・中"> | <img src="docs/images/widgets/6-limits-large.png" width="340" alt="Claude 額度・大"> |
 
 ### 各家
 
@@ -110,27 +110,27 @@ OpenAI 的統計大約晚一到兩天，所以這頁沒有「今天」，頁面�
 數字來自這台 Mac 上 `agy` CLI 的本機對話逐字稿（`~/.gemini/antigravity-cli/brain/`）與本機帳本 `antigravity-daily.csv`，以本地日期彙整。
 總用量含未快取輸入、輸出（含思考）與快取讀取，並同時標註實際使用與快取；只計這台 Mac 的本機對話，不含遠端代理或別台裝置。
 
-### 日曆
+### Claude 日曆
 
 | 小 | 中 | 大 |
 | :-: | :-: | :-: |
-| <img src="docs/images/widgets/7-calendar-small.png" width="170" alt="日曆・小"> | <img src="docs/images/widgets/7-calendar-medium.png" width="340" alt="日曆・中"> | <img src="docs/images/widgets/7-calendar-large.png" width="340" alt="日曆・大"> |
+| <img src="docs/images/widgets/7-calendar-small.png" width="170" alt="Claude 日曆・小"> | <img src="docs/images/widgets/7-calendar-medium.png" width="340" alt="Claude 日曆・中"> | <img src="docs/images/widgets/7-calendar-large.png" width="340" alt="Claude 日曆・大"> |
 
-### 洞察
+### Claude 洞察
 
 | 小 | 中 | 大 |
 | :-: | :-: | :-: |
-| <img src="docs/images/widgets/9-insight-small.png" width="170" alt="洞察・小"> | <img src="docs/images/widgets/9-insight-medium.png" width="340" alt="洞察・中"> | <img src="docs/images/widgets/9-insight-large.png" width="340" alt="洞察・大"> |
+| <img src="docs/images/widgets/9-insight-small.png" width="170" alt="Claude 洞察・小"> | <img src="docs/images/widgets/9-insight-medium.png" width="340" alt="Claude 洞察・中"> | <img src="docs/images/widgets/9-insight-large.png" width="340" alt="Claude 洞察・大"> |
 
 這些都從本機 Claude Code 紀錄算出來（近 30 天）：你送出的訊息數、每則回覆的停止原因（還要用工具，或這回合結束）、
 輸出 token 裡思考占多少與每次思考花多久、工具結果是否出錯、你按 Esc 中斷的次數、自動壓縮對話時的 token 數、
 子代理實際跑的模型、權限決定（設定自動核准／你親手核准／被擋下），以及用過的 Claude Code 版本。
 
-### 速度
+### Claude 速度
 
 | 小 | 中 | 大 |
 | :-: | :-: | :-: |
-| <img src="docs/images/widgets/12-speed-small.png" width="170" alt="速度・小"> | <img src="docs/images/widgets/12-speed-medium.png" width="340" alt="速度・中"> | <img src="docs/images/widgets/12-speed-large.png" width="340" alt="速度・大"> |
+| <img src="docs/images/widgets/12-speed-small.png" width="170" alt="Claude 速度・小"> | <img src="docs/images/widgets/12-speed-medium.png" width="340" alt="Claude 速度・中"> | <img src="docs/images/widgets/12-speed-large.png" width="340" alt="Claude 速度・大"> |
 
 怎麼算的（每則回覆，近 30 天取中位數；輸出少於 200 token 或超過 10 分鐘的不計）：
 
@@ -144,11 +144,11 @@ OpenAI 的統計大約晚一到兩天，所以這頁沒有「今天」，頁面�
 
 時間戳是 Claude Code 寫入紀錄的時間，含網路延遲，所以是「你感受到的速度」而非伺服器端的純推論速度。
 
-### 費用
+### Claude 費用
 
 | 小 | 中 | 大 |
 | :-: | :-: | :-: |
-| <img src="docs/images/widgets/13-cost-small.png" width="170" alt="費用・小"> | <img src="docs/images/widgets/13-cost-medium.png" width="340" alt="費用・中"> | <img src="docs/images/widgets/13-cost-large.png" width="340" alt="費用・大"> |
+| <img src="docs/images/widgets/13-cost-small.png" width="170" alt="Claude 費用・小"> | <img src="docs/images/widgets/13-cost-medium.png" width="340" alt="Claude 費用・中"> | <img src="docs/images/widgets/13-cost-large.png" width="340" alt="Claude 費用・大"> |
 
 把每則回覆的 token 照 API 牌價換算：輸入、輸出、快取讀取，以及快取寫入（5 分鐘 1.25 倍、1 小時 2 倍輸入價）。
 近 30 天、每日與各模型從逐字稿逐筆算；各月份用 `usage-daily.csv` 帳本（逐字稿刪掉後仍保留），帳本不分快取寫入的時效，
@@ -255,13 +255,13 @@ launchctl kickstart -k gui/$(id -u)/ai-usage-widget.export
 1. 停掉並移除舊版 `claude-usage-widget.*` LaunchAgent。
 2. 若 `~/.ai-usage-widget/` 尚未建立帳本與牌價快取，從 `~/.claude/token-usage/` 複製 `usage-daily.csv`、`antigravity-daily.csv` 與 `api-prices.json`（舊資料夾保留備份）。
 3. 把 Scriptable 的 `claude-usage-settings.json` 遷移為 `ai-usage-settings.json`，並清除舊版 `Claude Token 用量*.js` 與 `claude-usage*.json`。
-4. 因為執行檔換成 `ai-usage-widget`，macOS 會再問一次是否允許它取用 iCloud 雲碟的檔案，請按「允許」；iPhone 主畫面小工具請重新編輯並選擇「AI Token 用量」或「AI Token 用量・<頁名>」。
+4. 因為執行檔換成 `ai-usage-widget`，macOS 會再問一次是否允許它取用 iCloud 雲碟的檔案，請按「允許」；iPhone 主畫面小工具請重新編輯並選擇「AI Token 用量」（各家）或「AI Token 用量・<頁名>」（Claude 的頁面是「AI Token 用量・Claude」、「AI Token 用量・Claude 額度」等）。
 
 ## iPhone 端
 
 1. 打開 Scriptable，等「AI Token 用量」出現在腳本清單（iCloud 同步可能要一兩分鐘；如果安裝 Mac 端時還沒裝 Scriptable，背景匯出會在 5 分鐘內自動補上腳本）。點一下執行，可預覽每一頁。
 2. 長按主畫面空白處 → 左上「＋」→ 搜尋 Scriptable → 選尺寸 → 加入。
-3. 長按新的小工具 → 編輯小工具：Script 選想看的頁面——「AI Token 用量」（用量）或「AI Token 用量・各家」、「AI Token 用量・速度」等。
+3. 長按新的小工具 → 編輯小工具：Script 選想看的頁面——「AI Token 用量」（各家）或「AI Token 用量・Claude」（Claude 用量）、「AI Token 用量・Claude 速度」等。
 4. 想多頁，就加多個小工具，或疊成「智慧型堆疊」上下滑。
 
 選用：讓資料更常更新——「捷徑」→ 自動化 →「＋」→ App → 選常開的 App、勾「已關閉」、「立即執行」→
@@ -281,8 +281,8 @@ launchctl kickstart -k gui/$(id -u)/ai-usage-widget.export
   cd tools/preview && python3 -m http.server 8765
   ```
 
-  用瀏覽器開 `http://127.0.0.1:8765/?data=sample.json`（示範資料），預設畫前 4 頁（用量、趣味、更多、額度）× 3 尺寸，其他頁用 `&pages=各家,Codex,Antigravity,日曆,洞察,速度,費用`（加 `&lock=1` 看鎖定畫面）；
-  `&pages=額度,速度` 只看指定頁；`&pages=&only=large&shot=1` 只畫一個小工具（README 的圖就是這樣截的）。想看自己的資料，把 iCloud 的 `ai-usage.json` 複製到 `tools/preview/`，網址拿掉 `?data=sample.json`。
+  用瀏覽器開 `http://127.0.0.1:8765/?data=sample.json`（示範資料），預設畫 Claude、Claude 趣味、Claude 花絮、Claude 額度 4 頁 × 3 尺寸，其他頁用 `&pages=各家,Codex,Antigravity,Claude 日曆,Claude 洞察,Claude 速度,Claude 費用`（加 `&lock=1` 看鎖定畫面）；
+  `&pages=Claude 額度,Claude 速度` 只看指定頁（空字串是主腳本的各家頁）；`&pages=Claude 趣味&only=small&shot=1` 只畫一個小工具（README 的圖就是這樣截的）。想看自己的資料，把 iCloud 的 `ai-usage.json` 複製到 `tools/preview/`，網址拿掉 `?data=sample.json`。
   內容比小工具寬或高的會標紅框。預覽器的尺寸預設是在 402pt 寬的 iPhone 量的（中、大 360pt 寬，大尺寸 359pt 高），
   加 `&screen=393x852` 換成其他 iPhone（尺寸取自 Apple 的規格表）；
   實機字寬會略有差異，最後以手機為準。

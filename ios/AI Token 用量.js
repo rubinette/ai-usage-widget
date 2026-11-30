@@ -3,7 +3,8 @@
 // icon-color: deep-brown; icon-glyph: chart-bar;
 // AI 用量小工具（支援 Claude Code、Codex、Antigravity CLI）。資料來自 Mac 上 ~/.ai-usage-widget/ai-usage-widget export
 // 寫到 iCloud Drive 的 ai-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」或「AI Token 用量・<頁名>」（趣味、更多、額度、各家、Codex、Antigravity、日曆、洞察、速度、費用）。
+// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」（各家）或「AI Token 用量・<頁名>」（Claude、Claude 額度、Claude 趣味、Claude 花絮、
+// Claude 日曆、Claude 洞察、Claude 速度、Claude 費用、Codex、Antigravity）。
 
 const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "ai-usage.json");
@@ -26,7 +27,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.5";
+const VERSION = "2026.11.30.6";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -509,7 +510,7 @@ function funPage(w, d, family) {
   const topDay = wk.indexOf(Math.max(...wk));
   const saved = d.cost_nocache_usd ? Math.round((1 - d.cost_usd / d.cost_nocache_usd) * 100) : 0;
   if (family === "small") {
-    header(w, d, "趣味");
+    header(w, d, "Claude 趣味");
     w.addSpacer(6);
     label(w, "連續使用", 10, C.actual, "bold");
     label(w, d.streak + " 天", 26, C.text, "round");
@@ -565,7 +566,7 @@ function morePage(w, d, family) {
   const subShare = Math.round(d.subagent_replies / allR * 100);
   const tools = d.tools.map(([n, c]) => [TOOL_NAMES[n] || n, c]);
   if (family === "small") {
-    header(w, d, "花絮");
+    header(w, d, "Claude 花絮");
     w.addSpacer(6);
     label(w, "動手次數", 10, C.actual, "bold");
     label(w, fmt(d.tool_calls), 26, C.text, "round");
@@ -616,7 +617,7 @@ function limitsPage(w, d, family) {
   if (!list.length) return oldData(w, "Claude 額度", d, "這次沒讀到額度");
   const main = mainLimits(d);
   if (family === "small") {
-    header(w, d, "額度");
+    header(w, d, "Claude 額度");
     w.addSpacer(6);
     const r = w.addStack();
     const rs = Math.min(64, Math.floor((contentWidth(family) - 6) / 2));
@@ -1001,7 +1002,7 @@ function calendarPage(w, d, family) {
   if (!d.calendar) return oldData(w, "Claude 日曆", d);
   const cal = d.calendar;
   if (family === "small") {
-    header(w, d, "日曆");
+    header(w, d, "Claude 日曆");
     w.addSpacer(6);
     const cw = contentWidth(family);
     const img = calendarGrid(cal.slice(-84), 12, cw, 2, false);
@@ -1174,7 +1175,7 @@ function insightPage(w, d, family) {
   const okRate = i.tool_results ? Math.round((1 - i.tool_errors / i.tool_results) * 1000) / 10 : 100;
   const sec = ms => (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + " 秒";
   if (family === "small") {
-    header(w, d, "洞察");
+    header(w, d, "Claude 洞察");
     w.addSpacer(6);
     label(w, "你說一句，它回", 10, C.actual, "bold");
     label(w, perPrompt + " 次", 26, C.text, "round");
@@ -1230,7 +1231,7 @@ function speedPage(w, d, family) {
   const main = sp[0], fastest = sp.slice().sort((a, b) => b[3] - a[3])[0];
   const tps = n => n === null || n === undefined ? "—" : Math.round(n) + "";
   if (family === "small") {
-    header(w, d, "速度");
+    header(w, d, "Claude 速度");
     w.addSpacer(6);
     label(w, modelName(main[0]) + " 生成", 10, C.actual, "bold");
     const r = w.addStack();
@@ -1281,7 +1282,7 @@ function costPage(w, d, family) {
   const priceDate = c.prices && c.prices.fetched ? md(c.prices.fetched.slice(0, 10)) : "";
   const priceNote = priceDate ? "API 牌價 " + priceDate + " 更新" : "內建 API 牌價";
   if (family === "small") {
-    header(w, d, "費用");
+    header(w, d, "Claude 費用");
     w.addSpacer(6);
     label(w, "近 30 天 API 估價", 10, C.actual, "bold");
     label(w, usd(total), 26, C.text, "round");
@@ -1410,7 +1411,7 @@ async function selfUpdate() {
   r.timeoutInterval = 20;
   const code = await r.loadString();
   if (!code.includes("Script.setWidget") || !code.includes("const VERSION")) throw new Error("下載的內容不像這個小工具");
-  // A page copy ("AI Token 用量・速度") updates the main script; the Mac rewrites the copies from it.
+  // A page copy ("AI Token 用量・Claude 速度") updates the main script; the Mac rewrites the copies from it.
   const own = module.filename;
   const target = fm.fileName(own).includes("・") ? fm.joinPath(fm.documentsDirectory(), MAIN_SCRIPT + ".js") : own;
   fm.writeString(target, code);
@@ -1512,7 +1513,9 @@ async function settingsPage(data) {
 }
 
 // ---------- 主程式 ----------
-const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["額度", limitsPage], ["各家", othersPage], ["Codex", codexPage], ["Antigravity", antigravityPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
+const PAGES = [["各家", othersPage], ["Claude", usagePage], ["Claude 額度", limitsPage], ["Claude 趣味", funPage], ["Claude 花絮", morePage],
+  ["Claude 日曆", calendarPage], ["Claude 洞察", insightPage], ["Claude 速度", speedPage], ["Claude 費用", costPage], ["Codex", codexPage],
+  ["Antigravity", antigravityPage]];
 // Page copies made by the Mac are named "AI Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
 const MAIN_SCRIPT = "AI Token 用量";
@@ -1521,6 +1524,8 @@ function pageFromName() {
   const i = n.lastIndexOf("・");
   return i >= 0 ? n.slice(i + 1) : "";
 }
+// The specific pages come first, so "Claude 額度" is the limits page and only a bare "Claude" is the usage page.
+// Nothing at all (the main script, "AI Token 用量") is every provider's limits. Old Parameters (趣味, 更多, 各家, 用量…) still work.
 function pickPage(param) {
   const p = String(param || "").replace(/\s+/g, "").toLowerCase();
   if (p.includes("尺規") || p.includes("ruler")) return rulerPage;
@@ -1532,9 +1537,10 @@ function pickPage(param) {
   if (p.includes("codex")) return codexPage;
   if (["各家", "chatgpt", "gemini"].some(k => p.includes(k))) return othersPage;
   if (p.includes("額度") || p.includes("limit")) return limitsPage;
-  if (p.includes("更多") || p.includes("more")) return morePage;
+  if (["更多", "花絮", "more"].some(k => p.includes(k))) return morePage;
   if (p.includes("趣") || p.includes("fun")) return funPage;
-  return usagePage;
+  if (["claude", "用量", "usage"].some(k => p.includes(k))) return usagePage;
+  return othersPage;
 }
 function newWidget() {
   const w = new ListWidget();

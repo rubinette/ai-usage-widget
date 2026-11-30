@@ -32,8 +32,12 @@ const (
 	widgetScript = widgetTitle + ".js"
 )
 
-// The pages that get a script of their own; the main script is the usage page.
-var pages = []string{"趣味", "更多", "額度", "各家", "Codex", "Antigravity", "日曆", "洞察", "速度", "費用"}
+// The pages that get a script of their own; the main script is every provider's limits (各家). Each page that shows
+// Claude Code data says "Claude", so the widget's Script picker tells it apart from the Codex and Antigravity pages.
+var pages = []string{"Claude", "Claude 額度", "Claude 趣味", "Claude 花絮", "Claude 日曆", "Claude 洞察", "Claude 速度", "Claude 費用", "Codex", "Antigravity"}
+
+// Page names that earlier versions wrote a script for; their copies are deleted.
+var retiredPages = []string{"趣味", "更多", "額度", "各家", "日曆", "洞察", "速度", "費用"}
 
 func export(e env) error {
 	p := loadPrices(e)
@@ -671,6 +675,7 @@ func writeLedger(path string, rows *ordered[rowKey, counts]) error {
 // install.sh ran; install.sh keeps a copy next to this program), and writes one copy per page, named
 // "AI Token 用量・<頁名>.js": in the widget's Script picker the user chooses the page instead of typing a Parameter.
 // The copies follow the main script in iCloud, also after an in-app update, and are rewritten only when they differ.
+// Copies of skipped pages and of retired page names are deleted, so every export converges on the current set.
 func copyScripts(e env) error {
 	src, dst := filepath.Join(e.state, widgetScript), filepath.Join(e.widget, widgetScript)
 	if _, err := os.Stat(src); err == nil {
@@ -697,9 +702,9 @@ func copyScripts(e env) error {
 	if main == nil {
 		return nil
 	}
-	for _, page := range pages {
+	for _, page := range slices.Concat(pages, retiredPages) {
 		c := filepath.Join(e.widget, widgetTitle+"・"+page+".js")
-		if slices.Contains(e.skipPages, page) {
+		if slices.Contains(e.skipPages, page) || slices.Contains(retiredPages, page) {
 			if err := os.Remove(c); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}

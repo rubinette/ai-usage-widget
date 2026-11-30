@@ -267,22 +267,26 @@ func read(t *testing.T, p string) []byte {
 	return b
 }
 
-// TestSkipPages: a skipped page gets no script, and the copy an earlier export wrote is deleted.
+// TestSkipPages: a skipped page gets no script, and the copy an earlier export wrote is deleted, as is the copy of
+// a page name that earlier versions used.
 func TestSkipPages(t *testing.T) {
 	e := env{state: t.TempDir(), widget: t.TempDir(), pageScripts: true, skipPages: []string{"Codex", "Antigravity"}}
 	js := []byte("Script.setWidget(pageFromName())")
 	if err := os.WriteFile(filepath.Join(e.state, widgetScript), js, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(e.widget, "AI Token 用量・Codex.js"), js, 0o644); err != nil {
-		t.Fatal(err)
+	for _, old := range []string{"AI Token 用量・Codex.js", "AI Token 用量・趣味.js"} {
+		if err := os.WriteFile(filepath.Join(e.widget, old), js, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := copyScripts(e); err != nil {
 		t.Fatal(err)
 	}
 	got := files(t, e.widget)
-	want := []string{"AI Token 用量.js", "AI Token 用量・日曆.js", "AI Token 用量・更多.js", "AI Token 用量・洞察.js",
-		"AI Token 用量・費用.js", "AI Token 用量・趣味.js", "AI Token 用量・速度.js", "AI Token 用量・額度.js", "AI Token 用量・各家.js"}
+	want := []string{"AI Token 用量.js", "AI Token 用量・Claude.js", "AI Token 用量・Claude 額度.js", "AI Token 用量・Claude 趣味.js",
+		"AI Token 用量・Claude 花絮.js", "AI Token 用量・Claude 日曆.js", "AI Token 用量・Claude 洞察.js", "AI Token 用量・Claude 速度.js",
+		"AI Token 用量・Claude 費用.js"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
