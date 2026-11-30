@@ -1,3 +1,10 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+這份檔案前半是**替使用者安裝**的流程（AGENTS.md、README、PROMPT.md 都叫代理照這裡做）；
+後半「開發（維護者）」是改程式時要知道的架構與指令。
+
 # 給 Claude（與其他 AI 代理）的自動設定流程
 
 使用者把這個 repo 交給你，意思是：**在這台 Mac 裝好 Claude 用量小工具，驗證通過，並帶他完成 iPhone 上無法自動化的幾步。**
@@ -47,7 +54,13 @@ bash install.sh [--no-keepawake] [--no-heartbeat]
 bash doctor.sh --wait
 ```
 
-必須沒有 `[!!]`。失敗時看 `~/.claude/token-usage/export.log`，修好後重跑。要立刻重跑匯出：
+必須沒有 `[!!]`。失敗時看 `~/.claude/token-usage/export.log`，修好後重跑。
+
+**第一次安裝會跳出一個 macOS 授權視窗**，詢問是否允許 `claude-usage-widget` 取用 iCloud 雲碟（Scriptable）的檔案。
+安裝前先提醒使用者看著螢幕，跳出來就按「允許」。沒按之前，匯出每次卡 2 分鐘後失敗（doctor 顯示「背景匯出上次失敗（exit 1）」，
+`export.log` 有說明）；按了之後下一次匯出就成功，之後更新 Mac 端也不必再按。
+
+要立刻重跑匯出：
 
 ```bash
 launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
@@ -69,7 +82,7 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 
 ## 規則（一定要遵守）
 
-- **不要從終端機直接執行 `export_usage.py` 寫 iCloud 的 `claude-usage.json`。** 由互動 shell 建立的 iCloud 檔，之後背景服務可能永遠卡在開檔。
+- **不要從終端機直接執行 `claude-usage-widget export` 寫 iCloud 的 `claude-usage.json`。** 由互動 shell 建立的 iCloud 檔，之後背景服務可能永遠卡在開檔。
   要重跑匯出用上面的 `launchctl kickstart`；要手動測試加 `USAGE_WIDGET_DIR=/tmp/某資料夾` 寫到別處。
 - 不讀取、不印出任何登入憑證或 token；額度只透過 `claude -p /usage --no-session-persistence` 取得。
 - 只動這個工具自己的檔案：`~/.claude/token-usage/`、`~/Library/LaunchAgents/claude-usage-widget.*.plist`、
@@ -87,21 +100,97 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 | 小工具左右兩邊被邊框切掉 | 機型不在 `ios/Claude Token 用量.js` 的 `WIDGET_WIDTHS`：請使用者在小工具的 Parameter 填「尺規」並截圖（摺疊機摺起來、打開各一張）。小工具寬度＝截圖上的像素寬 ÷ 螢幕倍率；尺上方那行是程式看到的螢幕尺寸，用它當表的鍵 |
 | 「狀態」「寵物」頁是空的 | 只用終端機 CLI、沒用 Claude Desktop 時正常 |
 | 通知沒跳出來 | Scriptable 開在前景時 iOS 不跳橫幅（測試通知已改成 5 秒後送出）；開著專注模式時通知會收進「專注模式期間」，請使用者把 Scriptable 加進該專注模式允許的 App。設定頁「查看已排定與已送出的通知」可確認有沒有排上 |
+| 背景匯出上次失敗，`export.log` 寫「卡住超過 2 分鐘」 | macOS 在等使用者允許 `claude-usage-widget` 取用 iCloud 雲碟的檔案：請使用者找螢幕上的授權視窗按「允許」，再用上面的 `launchctl kickstart` 重跑 |
 | 要移除 | `bash uninstall.sh`，再請使用者在 iPhone 刪掉小工具與腳本 |
 
-## 發布新版時（維護者）
+# 開發（維護者）
 
-改了 `ios/Claude Token 用量.js` 就要同時把腳本裡的 `const VERSION` 與 repo 根目錄的 `VERSION` 改成同一個新版本號
-（`YYYY.M.D`，同一天第二版起加 `.1`、`.2`），否則使用者的小工具不會提示更新、一鍵更新也拿不到新版。
+Mac 端是 Go（`mac/`，只用標準函式庫），編成 universal 執行檔 `mac/claude-usage-widget` 跟原始碼一起 commit，使用者不用裝 Go；
+iPhone 端是單一 Scriptable 腳本。驗證靠 `go test`、預覽器與 `doctor.sh`；CHANGELOG 每一版最後一條「驗證：」寫實際怎麼驗的。
 
-## 使用者想改版面時
+## 架構
 
-版面在 `ios/Claude Token 用量.js`（每頁一個函式，見 README「修改」）。改完先預覽給使用者看，確認後再部署：
+```
+claude-usage-widget heartbeat（launchd 每分鐘）→ heartbeat.json ─┐
+claude-usage-widget export（launchd 每 5 分鐘）───────────────────┴→ iCloud Scriptable/claude-usage.json → ios/Claude Token 用量.js（iPhone）
+```
+
+- **`claude-usage.json` 是兩端唯一的介面。** 欄位是 `mac/export.go` 的 `summary` 型別（`summarize` 組出來），小工具各頁直接讀。
+  加欄位要兩邊一起改，並補進 `tools/preview/sample.json`。手機上的腳本和 Mac 的匯出可能不是同一版，
+  所以頁面讀新欄位時要能處理沒有該欄位的情況（例：`costPage` 沒有 `d.costs` 就改顯示 `oldData`）。
+- `export`（`export.go`）：掃 `~/.claude/projects/**/*.jsonl`（同一則回覆可能出現在多行，用 message id＋request id 去重），
+  與 `usage-daily.csv` 帳本合併（每列取較大值，逐字稿被清掉後歷史仍在），再組 `summary`。
+  帳本、`api-prices.json`（`prices.go`：每天最多用 `curl` 抓一次官方定價頁，失敗退回內建 `builtinPrices`）、`heartbeat.json` 都放在**執行檔旁邊**。
+  排行榜用 `ordered`（記得插入順序的 map）排序，同分時依第一次出現的順序；資料夾依名稱順序讀（舊的 Python 版跟著 APFS 的雜湊順序，同分時每台 Mac 結果不同）。這兩點決定同分時誰排前面，改了 golden test 會變。
+- `liveSessions()`（`sessions.go`，「狀態」「寵物」頁）讀 Claude Desktop 內部的 session 檔，App 改版就可能壞，所以讀不懂的紀錄一律略過，不能讓整次匯出失敗。
+- 逐字稿是外部格式：每行解碼到只含需要欄位的 struct，用 `decode()` 容忍個別欄位型別不符（保留其他欄位），不要改成嚴格解碼。
+- `install.sh` 把 `mac/claude-usage-widget` 和 `.js` **複製**到 `~/.claude/token-usage/`（先複製成新檔再改名、拿掉下載的隔離標記），
+  再裝三個 LaunchAgent（`export`、`heartbeat`、`keepawake`＝`caffeinate -s`）。改了 repo 裡的檔案，背景服務還是跑舊的，要重跑 `bash install.sh`。
+- 頁面：一份腳本畫十頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
+  「Claude Token 用量・<頁名>.js」是每次匯出從主腳本複製的（`copyScripts`，內容不同才重寫），所以一鍵更新只改主腳本，其他頁等下一次匯出才跟上。
+- **新增一頁要改**：頁面函式、`PAGES`、`pickPage()`、`export.go` 的 `pages` 清單、腳本開頭註解、README 頁面表與模擬圖、本檔 iPhone 步驟第 4 步。
+- **預覽器 `tools/preview/index.html` 自己實作了一套假的 Scriptable API**（`ListWidget`、`DrawContext`、`FileManager`、`Device`、`Script`…）。
+  腳本用到新的 Scriptable API，就要在預覽器補上，不然整個預覽跑不起來。小工具尺寸表有兩份：腳本的 `WIDGET_WIDTHS` 和預覽器的 `PHONES`，
+  加機型兩邊都要加；`&screen=` 只吃 `PHONES` 裡有的鍵。
+- 更新機制：腳本的 `REPO` 指向 fork `rubinette/claude-usage-widget`。手機每 12 小時讀 `main` 分支的 `VERSION`，一鍵更新下載 `main` 分支的腳本，
+  **所以推上 `main` 等於發布**。
+
+## 指令
+
+```bash
+cd mac && go test ./...                                              # golden test：testdata/export/<case> 的固定輸入與預期輸出
+cd mac && go test -run 'TestExport/full' ./...                       # 只跑一個 case
+cd mac && go test -run TestExport -update ./...                      # 刻意改了輸出時，重寫各 case 的 want/（改完看 git diff）
+bash mac/build.sh                                                    # vet、測試、重編 mac/claude-usage-widget（改 Go 之後一定要跑）
+bash mac/build.sh --check                                            # commit 前確認執行檔與原始碼同步
+node --check --input-type=module < "ios/Claude Token 用量.js"          # JS 語法檢查（腳本用 top-level await）
+```
+
+改 Go 一定要重編並把 `mac/claude-usage-widget` 一起 commit：install.sh 只複製這個檔案，不會編譯。
+`build.sh` 固定 Go 版本（`GOTOOLCHAIN=go1.27.1`），同一份原始碼在任何一台 Mac 都編出相同的檔案，所以 `--check` 才有意義。
+Go 1.27 編出的執行檔需要 macOS 13 以上。
+
+手動跑匯出：執行檔會把帳本和牌價快取寫在自己旁邊，所以先編到暫存資料夾再跑，不會弄髒 repo，也不會寫到 iCloud（約 5 秒；額度會實際執行 `claude -p /usage`）：
+
+```bash
+d=$(mktemp -d) && (cd mac && go build -o "$d/claude-usage-widget" .) && USAGE_WIDGET_DIR="$d" USAGE_WIDGET_PRICE_FETCH=0 "$d/claude-usage-widget" export
+cp "$d/claude-usage.json" tools/preview/    # 想用自己的資料預覽時（預覽網址拿掉 ?data=sample.json）
+```
+
+golden test 的 case 格式寫在 `mac/export_test.go` 的 `TestExport` 註解。`EXPORT_CASES=<glob>` 可以拿同樣格式的資料夾（例如自己資料的快照）來跑。
+
+測安裝腳本：`install.sh` 一定會寫 `$HOME/Library/LaunchAgents` 與 Scriptable 資料夾（`CLAUDE_USAGE_HOME` 只換掉 `~/.claude/token-usage`），
+所以要把 `HOME` 換成暫存資料夾：`HOME=$(mktemp -d) SKIP_LAUNCHCTL=1 bash install.sh`。
+
+環境變數：`USAGE_WIDGET_DIR`（輸出資料夾）、`USAGE_DAYS`（帳本回看天數，預設 90）、`USAGE_WIDGET_PRICE_FETCH=0`、`USAGE_WIDGET_PAGE_SCRIPTS=0`；
+`doctor.sh` 可用 `DOCTOR_EXPORT_LABEL`／`DOCTOR_HEARTBEAT_LABEL` 換檢查的服務名稱。
+
+預覽器（不需要 iPhone；只要一個靜態網頁伺服器，有 `python3` 就用下面這行，任何靜態伺服器都可以）：
 
 ```bash
 cp "ios/Claude Token 用量.js" tools/preview/w.js
 cd tools/preview && python3 -m http.server 8765   # 開 http://127.0.0.1:8765/?data=sample.json
 ```
 
+- 預設只畫前 6 頁（用量～額度）。其他頁加 `&pages=日曆,洞察,速度,費用`，空字串代表用量頁。
+  `&only=small|medium|large`、`&lock=1`（鎖定畫面）、`&screen=393x852`、`&theme=`、`&shot=1`（只畫小工具、不加說明，README 的圖這樣截）。
+- 內容超出小工具寬或高時會加紅框，說明文字會出現「⚠ 寬了／超出 N px」，這就是要修的地方。畫完後 `document.title` 會變成 `done`。
+
+## 慣例
+
+- 使用者看得到的字串、README、CHANGELOG 寫繁體中文；程式註解寫英文。
+- Commit 訊息用 `feat:`／`fix:`／`docs:`／`chore:` 加英文摘要，有改版本號時在後面括號寫版本，例：`fix: ... (2026.11.29)`。
+
+## 發布新版時
+
+改了 `ios/Claude Token 用量.js` 就要同時把腳本裡的 `const VERSION` 與 repo 根目錄的 `VERSION` 改成同一個新版本號
+（`YYYY.M.D`，同一天第二版起加 `.1`、`.2`），否則使用者的小工具不會提示更新、一鍵更新也拿不到新版。並在 `CHANGELOG.md` 最上面加一節。
+只改 Mac 端時**不要**動 `VERSION`：手機會提示更新，下載到的腳本版本號卻沒變，就會一直提示。Mac 端靠使用者 `git pull` 後重跑 `bash install.sh` 更新。
+
+## 使用者想改版面時
+
+版面在 `ios/Claude Token 用量.js`，每頁一個函式（`usagePage`…`costPage`，鎖定畫面是 `lockPage`）；大尺寸用 `BIG` 與 `S(小, 大)` 切換字級。
+改完先用上面的預覽器給使用者看，確認後再部署。
+
 部署：把 `.js` 複製到 `~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents/` 與 `~/.claude/token-usage/`，
-請使用者在 Scriptable 執行一次。內容寬度不要超過 `contentWidth(family)`，否則左右兩邊會被邊框切掉。預覽加 `&screen=393x852` 等參數檢查其他 iPhone 尺寸。
+請使用者在 Scriptable 執行一次。內容寬度不要超過 `contentWidth(family)`，否則左右兩邊會被邊框切掉。

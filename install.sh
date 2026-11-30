@@ -1,6 +1,6 @@
 #!/bin/bash
 # Claude 用量小工具：Mac 端安裝。
-#   bash install.sh                 全部安裝（用量匯出＋心跳＋插電不睡）
+#   bash install.sh                 全部安裝（用量匯出＋心跳＋插電不睡）；需要 macOS 13 以上
 #   bash install.sh --no-keepawake  不要讓 Mac 插電時保持清醒
 #   bash install.sh --no-heartbeat  不要心跳（不檢查、不自動重開 Claude Desktop）
 # 可重複執行：已裝過的服務會先停掉再換成新版。
@@ -21,12 +21,18 @@ for a in "$@"; do
   esac
 done
 
-PY="$(command -v python3 || true)"
-[ -n "$PY" ] || { echo "找不到 python3，請先安裝（例如 brew install python 或 Xcode 命令列工具）。" >&2; exit 1; }
+BIN="claude-usage-widget"
+[ -x "$HERE/mac/$BIN" ] || { echo "找不到 mac/$BIN：請重新下載這個 repo。" >&2; exit 1; }
 [ -d "$HOME/.claude/projects" ] || echo "提醒：還沒有 ~/.claude/projects，用過 Claude Code 之後才會有資料。"
 
 mkdir -p "$DEST" "$AGENTS"
-cp "$HERE/mac/export_usage.py" "$HERE/mac/heartbeat.py" "$HERE/ios/Claude Token 用量.js" "$DEST/"
+cp "$HERE/ios/Claude Token 用量.js" "$DEST/"
+# 先複製成新檔再改名：背景服務可能正在執行舊的那份。用瀏覽器下載的 ZIP 會帶「隔離」標記，
+# macOS 會直接終止沒有公證的執行檔，所以拿掉複製過去那份的標記。
+cp "$HERE/mac/$BIN" "$DEST/$BIN.new"
+xattr -d com.apple.quarantine "$DEST/$BIN.new" 2>/dev/null || true
+mv -f "$DEST/$BIN.new" "$DEST/$BIN"
+rm -f "$DEST/export_usage.py" "$DEST/heartbeat.py"  # 舊版的 Python 程式
 mkdir -p "$DEST/preview" && cp "$HERE/tools/preview/index.html" "$DEST/preview/"
 
 # 小工具腳本放進 Scriptable 的 iCloud 資料夾（要先在 iPhone 裝 Scriptable 並開過一次）。
@@ -75,10 +81,10 @@ remove() {
   rm -f "$file"
 }
 
-[ "$HEARTBEAT" = 1 ] && plist heartbeat 60 "$PY" "$DEST/heartbeat.py" || remove heartbeat
+[ "$HEARTBEAT" = 1 ] && plist heartbeat 60 "$DEST/$BIN" heartbeat || remove heartbeat
 [ "$KEEPAWAKE" = 1 ] && plist keepawake 0 /usr/bin/caffeinate -s || remove keepawake
 # 最後裝匯出：它一啟動就會讀心跳結果並寫出 claude-usage.json。
-plist export 300 "$PY" "$DEST/export_usage.py"
+plist export 300 "$DEST/$BIN" export
 
 echo
 echo "完成。Mac 每 5 分鐘把用量寫到 iCloud 的 Scriptable 資料夾（claude-usage.json）。"

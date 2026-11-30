@@ -8,7 +8,9 @@ set -uo pipefail
 
 PRE=0; WAIT=0
 for a in "$@"; do case "$a" in --pre) PRE=1 ;; --wait) WAIT=1 ;; esac; done
+HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="${CLAUDE_USAGE_HOME:-$HOME/.claude/token-usage}"
+BIN="claude-usage-widget"
 SCRIPTABLE="$HOME/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents"
 EXPORT_LABEL="${DOCTOR_EXPORT_LABEL:-claude-usage-widget.export}"
 HEART_LABEL="${DOCTOR_HEARTBEAT_LABEL:-claude-usage-widget.heartbeat}"
@@ -18,9 +20,10 @@ bad()  { echo "[!!] $*"; FAIL=1; }
 warn() { echo "[--] $*"; }
 
 # ---- 安裝前 ----
-[ "$(uname)" = Darwin ] && ok "macOS" || bad "這個工具只支援 macOS"
-PY="$(command -v python3 || true)"
-[ -n "$PY" ] && ok "python3：$PY" || bad "找不到 python3：安裝 Xcode 命令列工具（xcode-select --install）或 Homebrew 的 python"
+if [ "$(uname)" != Darwin ]; then bad "這個工具只支援 macOS"
+elif [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 13 ]; then bad "需要 macOS 13 以上（這台是 $(sw_vers -productVersion)）"
+else ok "macOS $(sw_vers -productVersion)"; fi
+[ -f "$HERE/mac/$BIN" ] && ok "執行檔 mac/$BIN" || bad "找不到 mac/$BIN：請重新下載這個 repo"
 n=$(find "$HOME/.claude/projects" -name '*.jsonl' 2>/dev/null | head -200 | wc -l | tr -d ' ')
 [ "$n" -gt 0 ] && ok "找到 Claude Code 使用紀錄（~/.claude/projects）" \
   || bad "沒有 Claude Code 使用紀錄：先用 Claude Code（Desktop 的 Code 分頁或終端機 claude）做過一些事"
@@ -56,21 +59,10 @@ JSON="$SCRIPTABLE/claude-usage.json"
 if [ "$WAIT" = 1 ]; then
   for _ in $(seq 1 45); do [ -s "$JSON" ] && break; sleep 2; done
 fi
-if [ -s "$JSON" ]; then
-  # Read the file with python (not by rewriting it: only the background job may write it).
-  "$PY" - "$JSON" <<'EOF'
-import json, sys, datetime
-d = json.load(open(sys.argv[1]))
-age = (datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(d["generated"])).total_seconds() / 60
-print(("[OK] " if age < 12 else "[!!] ") + "小工具資料 claude-usage.json：%d 分鐘前更新（近 30 天 %d 次回覆）" % (age, d["last30"]["replies"]))
-lim = d.get("limits") or []
-print(("[OK] 額度：" + "、".join("%s %d%%" % (x["label"], x["percent"]) for x in lim)) if lim else "[--] 這次沒讀到額度（見上方 claude CLI 項目）")
-hb = d.get("heartbeat")
-if hb: print("[OK] 心跳：Claude %s、Remote Control %s、網路 %s" % ("開著" if hb.get("app_running") else "沒開",
-          "服務中" if hb.get("rc_serve") else "關著", "正常" if hb.get("online") else "不通"))
-sys.exit(0 if age < 12 else 1)
-EOF
-  [ $? = 0 ] || FAIL=1
+if [ ! -x "$DEST/$BIN" ]; then
+  bad "沒有 $DEST/$BIN：執行 bash install.sh"
+elif [ -s "$JSON" ]; then
+  "$DEST/$BIN" check "$JSON" || FAIL=1  # only reads it: only the background job may write it
 else
   bad "還沒有 claude-usage.json：第一次匯出約需 10–30 秒，用 bash doctor.sh --wait 再看；仍沒有就看 $DEST/export.log"
 fi

@@ -1,5 +1,25 @@
 # 更新紀錄
 
+## 2026.11.30（Mac 端改用 Go）
+
+- **Mac 端改寫成 Go，不再需要 Python。** 用量匯出、心跳與 `doctor.sh` 的資料檢查合成一個執行檔 `mac/claude-usage-widget`
+  （子命令 `export`、`heartbeat`、`check`），編成 arm64＋Intel 的 universal 檔放在 repo 裡，安裝時直接複製，不必裝 Go。
+  `claude-usage.json`、`usage-daily.csv` 帳本、`api-prices.json` 與 `heartbeat.json` 的內容不變，iPhone 腳本不用更新，舊版留下的帳本與快取照樣沿用。
+- **第一次安裝會跳出 macOS 授權視窗**：在背景寫 Scriptable 的 iCloud 資料夾，需要允許 `claude-usage-widget` 取用 iCloud 雲碟的檔案（舊版的 Python 早就拿到過這個授權）。
+  沒按之前匯出每次卡 2 分鐘後失敗，`export.log` 會說明；按一次之後，重編過的新版也不必再按（macOS 27.2 實測三個不同版本的執行檔）。
+- 需要 macOS 13 以上（Go 1.27 的最低需求）。`doctor.sh --pre` 改成檢查 macOS 版本與執行檔，不再檢查 `python3`。
+- 定價頁改用系統的 `curl` 下載，執行檔因此小一半（7.7 MB）。
+- `install.sh` 會拿掉執行檔的下載隔離標記（用瀏覽器下載 ZIP 時，macOS 會直接終止沒有公證的執行檔），
+  並刪掉舊版複製到 `~/.claude/token-usage/` 的 `export_usage.py`、`heartbeat.py`。更新方式：`git pull` 後重跑 `bash install.sh`。
+- 預覽器仍用 `python3 -m http.server`（任何靜態網頁伺服器都可以），背景服務完全不用 Python。
+- 維護：改 Go 後執行 `bash mac/build.sh`（vet、測試、重編），把執行檔一起 commit；`bash mac/build.sh --check` 確認執行檔與原始碼同步。
+  新增 golden test（`mac/testdata/export/`），固定輸入下的預期輸出由舊的 Python 版產生。
+- 驗證：golden test 的兩個案例（`full`、`fallback`，涵蓋去重、帳本合併、速度、session 狀態、額度格式、長提示計價、同分排序）
+  的預期輸出由舊的 Python 版產生，Go 版輸出完全相同；同一套比對跑在自己資料的凍結快照上（273 份逐字稿、近 30 天 16,420 則回覆），
+  `claude-usage.json`、`usage-daily.csv`、9 份頁面腳本全部相同。心跳、`doctor.sh` 的資料檢查（新、過期、沒有額度三種）、定價頁解析（21 個模型）與 Python 版逐項比對一致。
+  launchd 實跑：授權後匯出 6 秒完成、doctor 全部 `[OK]`。編譯可重現（換路徑重編結果相同）。
+  唯一刻意的差異：同分時的排序。舊版依 APFS 列目錄的雜湊順序，每台 Mac 可能不同；新版依名稱排序。
+
 ## 2026.11.30
 
 - 檢查更新與一鍵更新改從 fork `rubinette/claude-usage-widget` 下載（原本是 `zeuikli/claude-usage-widget`）。

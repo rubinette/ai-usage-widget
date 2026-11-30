@@ -143,7 +143,7 @@ claude.ai 網頁、手機 App 與其他電腦的用量不在內。
 **牌價自動更新**：Mac 匯出時每天最多讀一次 Anthropic 官方定價頁（[pricing.md](https://platform.claude.com/docs/en/about-claude/pricing.md)），
 解析模型價格表（輸入、5 分鐘與 1 小時快取寫入、快取讀取、輸出），存在 `~/.claude/token-usage/api-prices.json`；小工具會寫「API 牌價 11/28 更新」。
 Haiku 5.5 提示超過 10 萬 token 的請求依官方規則用較高的價格。讀不到（離線、頁面改版）時沿用上次成功的價格，失敗後一小時才再試；
-從沒成功過就用 `mac/export_usage.py` 內建的 `PRICES`，小工具寫「內建 API 牌價」。不想連網可設環境變數 `USAGE_WIDGET_PRICE_FETCH=0`。
+從沒成功過就用 `mac/prices.go` 內建的 `builtinPrices`，小工具寫「內建 API 牌價」。不想連網可設環境變數 `USAGE_WIDGET_PRICE_FETCH=0`。
 未計入：Fast mode、Batch、US-only 推論的加價或折扣；各月份（帳本）不分 Haiku 長提示。
 
 ### 鎖定畫面
@@ -197,7 +197,7 @@ iOS 自己決定多久刷新小工具，通常 5–30 分鐘）。用量、趣�
 
 ## 需要
 
-- macOS，已用過 Claude Code（會有 `~/.claude/projects/`），有 `python3`。
+- macOS 13 以上，已用過 Claude Code（會有 `~/.claude/projects/`）。Mac 端是編好的執行檔，不必另外裝 Python 或 Go。
 - iPhone 安裝 [Scriptable](https://apps.apple.com/app/scriptable/id1405459188)，Mac 與 iPhone 登入同一個 Apple 帳號並開啟 iCloud 雲碟。
 - 額度（5 小時、每週）需要 Mac 上有登入訂閱方案的 `claude` CLI（`~/.local/bin/claude`）；沒有的話這部分會改用 Claude Desktop 最後一筆紀錄或留空。
 - 「狀態」「寵物」頁的 session 資訊來自 Claude Desktop；只用終端機 CLI 的話這兩頁會比較空。
@@ -218,11 +218,13 @@ bash install.sh
 
 | 位置 | 用途 |
 | --- | --- |
-| `~/.claude/token-usage/export_usage.py` | 每 5 分鐘讀本機 Claude Code 紀錄，寫 `usage-daily.csv`（帳本）與 iCloud 的 `claude-usage.json` |
-| `~/.claude/token-usage/heartbeat.py` | 每分鐘心跳，寫 `heartbeat.json` |
+| `~/.claude/token-usage/claude-usage-widget` | 背景服務的執行檔：`export` 每 5 分鐘讀本機 Claude Code 紀錄，寫 `usage-daily.csv`（帳本）與 iCloud 的 `claude-usage.json`；`heartbeat` 每分鐘心跳，寫 `heartbeat.json` |
 | `doctor.sh` | 健檢：安裝前後都能跑，逐項列出 `[OK]`／`[!!]`／`[--]` 與修法 |
 | `~/Library/LaunchAgents/claude-usage-widget.*.plist` | 三個背景服務：`export`、`heartbeat`、`keepawake` |
 | iCloud `Scriptable/Claude Token 用量.js` | iPhone 小工具腳本 |
+
+第一次安裝後，macOS 會跳出視窗詢問是否允許 `claude-usage-widget` 取用 iCloud 雲碟的檔案，請按「允許」。
+沒按之前背景匯出每次卡 2 分鐘後失敗，小工具不會更新；按了之後，之後更新 Mac 端也不必再按。
 
 立刻重跑一次匯出：
 
@@ -230,7 +232,7 @@ bash install.sh
 launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 ```
 
-> 注意：`claude-usage.json` 只能由背景服務寫。從終端機直接執行 `export_usage.py` 寫 iCloud 的檔案，
+> 注意：`claude-usage.json` 只能由背景服務寫。從終端機直接執行 `claude-usage-widget export` 寫 iCloud 的檔案，
 > 之後背景服務可能永遠卡在開檔（macOS 對 iCloud 檔案的限制）。要手動測試請加
 > `USAGE_WIDGET_DIR=/tmp/某個資料夾` 寫到別處。
 
@@ -249,7 +251,8 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 - 版面都在 `ios/Claude Token 用量.js`，每一頁是一個函式：`usagePage`、`funPage`、`morePage`、`statusPage`、`petPage`、`limitsPage`、`calendarPage`、`insightPage`、`speedPage`，鎖定畫面是 `lockPage`。
   大尺寸用 `BIG` 與 `S(小, 大)` 切換字級；`contentWidth(family)` 從 `WIDGET_WIDTHS`（Apple 公布的各機型小工具寬度）算內容寬；固定寬度的列超過它，左右兩邊就會被邊框切掉。
   表上沒有的新機型，在小工具的 Parameter 填「尺規」，讀出實際寬度後加一列。
-- 資料欄位在 Mac 的 `export_usage.py` 最後組成 `summary`；加欄位後小工具才讀得到。
+- 資料欄位在 Mac 端 `mac/export.go` 的 `summary`（`summarize` 組出來）；加欄位後小工具才讀得到。
+  Mac 端是 Go，改完執行 `bash mac/build.sh`（測試＋重編 `mac/claude-usage-widget`），把執行檔和原始碼一起 commit，再重跑 `bash install.sh`。
 - 預覽：不用 iPhone 也能看版面。
 
   ```bash
@@ -257,7 +260,7 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
   cd tools/preview && python3 -m http.server 8765
   ```
 
-  用瀏覽器開 `http://127.0.0.1:8765/?data=sample.json`（示範資料），一次看 10 頁 × 3 尺寸（加 `&lock=1` 看鎖定畫面）；
+  用瀏覽器開 `http://127.0.0.1:8765/?data=sample.json`（示範資料），預設畫前 6 頁 × 3 尺寸，其他頁用 `&pages=日曆,洞察,速度,費用`（加 `&lock=1` 看鎖定畫面）；
   `&pages=狀態,寵物` 只看指定頁；`&pages=寵物&only=large&shot=1` 只畫一個小工具（README 的圖就是這樣截的）。想看自己的資料，把 iCloud 的 `claude-usage.json` 複製到 `tools/preview/`，網址拿掉 `?data=sample.json`。
   內容比小工具寬或高的會標紅框。預覽器的尺寸預設是在 402pt 寬的 iPhone 量的（中、大 360pt 寬，大尺寸 359pt 高），
   加 `&screen=393x852` 換成其他 iPhone（尺寸取自 Apple 的規格表）；
