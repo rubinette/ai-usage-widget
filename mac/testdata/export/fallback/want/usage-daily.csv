@@ -1,0 +1,5 @@
+date,model,app,input,output,cache_write,cache_read,replies
+2026-02-01,claude-haiku-5-5,CLI,2000,500,1800,150000,1
+2026-02-28,claude-opus-5-5,CLI,8,700,0,40000,1
+2026-03-01,claude-opus-4-1,CLI,6,300,1800,42000,1
+2026-03-01,claude-opus-5-5,CLI,9,1160,1800,51000,2

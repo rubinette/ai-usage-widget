@@ -1,0 +1,265 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+var update = flag.Bool("update", false, "rewrite each case's want/ from this program's output")
+
+// TestExport runs export on each case in testdata/export and compares the ledger and the widget folder it writes with
+// the case's want/. EXPORT_CASES (a glob) runs other cases in the same layout instead, such as a snapshot of your own
+// data. A case:
+//
+//	now      the time export runs at (RFC 3339)
+//	home/    $HOME. A folder name under .claude/projects containing _HOME_ gets the home path there, "/" as "-".
+//	state/   the files next to the executable (ledger, price cache, heartbeat.json, widget script)
+//	mtimes   optional: "<minutes before now>\t<path under home>" lines; every other file then gets now - 1 minute
+//	want/    usage-daily.csv and widget/, the folder export writes claude-usage.json and the page scripts to
+func TestExport(t *testing.T) {
+	loc, err := time.LoadLocation("Asia/Taipei")
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Local = loc
+	pattern := "testdata/export/*"
+	if v := os.Getenv("EXPORT_CASES"); v != "" {
+		pattern = v
+	}
+	cases, _ := filepath.Glob(pattern)
+	if len(cases) == 0 {
+		t.Fatalf("no cases match %s", pattern)
+	}
+	for _, dir := range cases {
+		t.Run(filepath.Base(dir), func(t *testing.T) { runCase(t, dir) })
+	}
+}
+
+func runCase(t *testing.T, dir string) {
+	b, err := os.ReadFile(filepath.Join(dir, "now"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now, err := time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now = now.In(time.Local)
+	tmp := t.TempDir()
+	e := env{now: now, home: filepath.Join(tmp, "home"), state: filepath.Join(tmp, "state"), widget: filepath.Join(tmp, "widget"),
+		days: 90, pageScripts: true}
+	prefix := strings.ReplaceAll(e.home, "/", "-")
+	copyTree(t, filepath.Join(dir, "home"), e.home, func(rel string) string {
+		if strings.HasPrefix(rel, ".claude/projects/") {
+			return strings.ReplaceAll(rel, "_HOME_", prefix)
+		}
+		return rel
+	})
+	copyTree(t, filepath.Join(dir, "state"), e.state, func(rel string) string { return rel })
+	if err := os.MkdirAll(e.widget, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setMtimes(t, filepath.Join(dir, "mtimes"), e.home, prefix, now)
+	t.Setenv("HOME", e.home)
+
+	if err := export(e); err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string][]byte{"usage-daily.csv": read(t, filepath.Join(e.state, "usage-daily.csv"))}
+	for _, f := range files(t, e.widget) {
+		got["widget/"+f] = read(t, filepath.Join(e.widget, f))
+	}
+	want := map[string][]byte{}
+	for _, f := range files(t, filepath.Join(dir, "want")) {
+		want[f] = read(t, filepath.Join(dir, "want", f))
+	}
+	if *update {
+		os.RemoveAll(filepath.Join(dir, "want"))
+		for f, b := range got {
+			if strings.HasSuffix(f, ".json") {
+				var v any
+				json.Unmarshal(b, &v)
+				b, _ = json.MarshalIndent(v, "", " ")
+			}
+			p := filepath.Join(dir, "want", f)
+			os.MkdirAll(filepath.Dir(p), 0o755)
+			if err := os.WriteFile(p, b, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return
+	}
+	for _, f := range sortedKeys(want, got) {
+		switch w, g := want[f], got[f]; {
+		case w == nil:
+			t.Errorf("%s: written, not in want/", f)
+		case g == nil:
+			t.Errorf("%s: in want/, not written", f)
+		case strings.HasSuffix(f, ".json"):
+			var wv, gv any
+			if err := json.Unmarshal(w, &wv); err != nil {
+				t.Fatal(f, err)
+			}
+			if err := json.Unmarshal(g, &gv); err != nil {
+				t.Fatal(f, err)
+			}
+			for _, d := range jsonDiff(wv, gv, "") {
+				t.Errorf("%s: %s", f, d)
+			}
+		case !bytes.Equal(w, g):
+			t.Errorf("%s differs:\nwant %q\n got %q", f, w, g)
+		}
+	}
+}
+
+// jsonDiff lists where two decoded JSON values differ. Numbers compare by value, so 5.0 equals 5.
+func jsonDiff(want, got any, path string) []string {
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			break
+		}
+		var out []string
+		for _, k := range sortedKeys(w, g) {
+			wv, inW := w[k]
+			gv, inG := g[k]
+			if !inW || !inG {
+				out = append(out, fmt.Sprintf("%s.%s: want present=%v, got present=%v", path, k, inW, inG))
+				continue
+			}
+			out = append(out, jsonDiff(wv, gv, path+"."+k)...)
+		}
+		return out
+	case []any:
+		g, ok := got.([]any)
+		if !ok || len(w) != len(g) {
+			break
+		}
+		var out []string
+		for i := range w {
+			out = append(out, jsonDiff(w[i], g[i], path+"["+strconv.Itoa(i)+"]")...)
+		}
+		return out
+	}
+	if !reflect.DeepEqual(want, got) {
+		w, _ := json.Marshal(want)
+		g, _ := json.Marshal(got)
+		return []string{fmt.Sprintf("%s: want %.300s, got %.300s", path, w, g)}
+	}
+	return nil
+}
+
+func sortedKeys[V any](ms ...map[string]V) []string {
+	var keys []string
+	for _, m := range ms {
+		for k := range m {
+			if !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// copyTree copies src to dst, keeping modification times; name maps each path relative to src to its new one.
+func copyTree(t *testing.T, src, dst string, name func(string) string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		to := filepath.Join(dst, name(rel))
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err == nil {
+			err = os.WriteFile(to, b, info.Mode().Perm())
+		}
+		if err == nil {
+			err = os.Chtimes(to, info.ModTime(), info.ModTime())
+		}
+		return err
+	})
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+// setMtimes applies a case's mtimes file, if it has one.
+func setMtimes(t *testing.T, path, home, prefix string, now time.Time) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	ago := map[string]float64{}
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if line == "" {
+			continue
+		}
+		mins, rel, ok := strings.Cut(line, "\t")
+		m, err := strconv.ParseFloat(mins, 64)
+		if !ok || err != nil {
+			t.Fatalf("mtimes: bad line %q", line)
+		}
+		ago[filepath.Join(home, strings.ReplaceAll(rel, "_HOME_", prefix))] = m
+	}
+	filepath.WalkDir(home, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			m, ok := ago[p]
+			if !ok {
+				m = 1
+			}
+			at := now.Add(-time.Duration(m * float64(time.Minute)))
+			if err := os.Chtimes(p, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return nil
+	})
+}
+
+func files(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			rel, _ := filepath.Rel(dir, p)
+			out = append(out, rel)
+		}
+		return nil
+	})
+	return out
+}
+
+func read(t *testing.T, p string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

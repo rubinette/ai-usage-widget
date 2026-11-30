@@ -1,0 +1,24 @@
+#!/bin/sh
+# Fixture stand-in for `claude -p /usage --no-session-persistence`.
+cat <<'EOF'
+You are currently using your subscription to power your Claude Code usage
+
+Current session: 65% used · resets 5:40pm (Asia/Taipei)
+Current week (all models): 15% used · resets Dec 6 at 12am (Asia/Taipei)
+Current week (Sonnet only): 7% used · resets Dec 4 at 3:30pm (Asia/Taipei)
+  Current week (Opus): 3% used · resets 9:15am (Asia/Taipei)
+Current week (Haiku): 0% used · resets 3pm
+Current week (Fable): 1% used · resets 4 pm (Asia/Taipei)
+Current week (Mythos): 2% used · resets Jan 5 at 9am (Asia/Taipei)
+Current week (Extra): 50% used · resets in about 3 hours
+Current week (Bare): 99% used
+Current week (Earlier): 4% used · resets Nov 30 at 2:40am (Asia/Taipei)
+Current week: 5% used · resets Dec 6 at 12am
+
+What's contributing to your usage?
+Approximate · sessions on this machine only · shares overlap
+
+Last 24h · 165 requests · 3 sessions
+  96%  Check which models your subagents use · share covers whole sessions, not only subagents
+EOF
+exit 0

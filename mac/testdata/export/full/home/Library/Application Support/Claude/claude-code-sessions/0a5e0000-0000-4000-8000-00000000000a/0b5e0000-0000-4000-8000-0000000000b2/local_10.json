@@ -1,0 +1,15 @@
+{
+  "sessionId": "local_10",
+  "cliSessionId": "dd5e000a-0000-4000-8000-00000000000a",
+  "cwd": "/Users/dev/src/desk",
+  "originCwd": "/Users/dev/src/desk",
+  "createdAt": 1795935845000,
+  "model": "claude-opus-5-5",
+  "isArchived": false,
+  "permissionMode": "default",
+  "interruptedAwaitingPerson": true,
+  "title": "Interrupted run",
+  "lastActivityAt": 1796015045000,
+  "lastFocusedAt": 1796018645000,
+  "lastTurnEdgeAt": 1796015045000
+}
