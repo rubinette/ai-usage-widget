@@ -27,7 +27,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.8";
+const VERSION = "2026.11.30.9";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -1096,7 +1096,7 @@ function insightPage(w, d, family) {
   }
   const cw = contentWidth(family);
   header(w, d, "Claude 洞察");
-  w.addSpacer(family === "large" ? 10 : 6);
+  w.addSpacer(6);
   tiles(w, [
     ["你說一句，它回", perPrompt + " 次", "近 30 天 " + num(i.prompts) + " 句話", C.actual],
     ["思考占輸出", thinkShare + "%", "中位數想 " + sec(i.think_ms_median), C.cache],
@@ -1113,21 +1113,21 @@ function insightPage(w, d, family) {
     w.addSpacer();
     return;
   }
-  w.addSpacer(14);
+  w.addSpacer(8);
   label(w, "子代理用的模型", 12, C.dim, "bold");
-  w.addSpacer(6);
-  const sm = (i.sub_models || []).slice(0, 4).map(([m, n]) => [modelName(m), n]);
-  if (sm.length) addImg(w, rankBars(sm, cw, 20, 96, num, 12), cw, 20 * sm.length);
+  w.addSpacer(4);
+  const sm = (i.sub_models || []).slice(0, 3).map(([m, n]) => [modelName(m), n]);
+  if (sm.length) addImg(w, rankBars(sm, cw, 18, 96, num, 12), cw, 18 * sm.length);
   w.addSpacer();
   const tw = Math.floor((cw - 8) / 2);
   const g1 = w.addStack(); g1.spacing = 8;
-  tile(g1, "自動核准", num(i.perm_accept || 0) + " 次", "你親手核准 " + num(i.perm_user || 0) + "・擋下 " + num(i.perm_reject || 0), C.good, tw, 18);
-  tile(g1, "壓縮對話", (i.compactions || 0) + " 次", "通常在 " + fmt(i.compact_tokens_median || 0) + " token 時", C.cache, tw, 18);
-  w.addSpacer(8);
+  tile(g1, "自動核准", num(i.perm_accept || 0) + " 次", "你親手核准 " + num(i.perm_user || 0) + "・擋下 " + num(i.perm_reject || 0), C.good, tw, 16);
+  tile(g1, "壓縮對話", (i.compactions || 0) + " 次", "通常在 " + fmt(i.compact_tokens_median || 0) + " token 時", C.cache, tw, 16);
+  w.addSpacer(6);
   const g2 = w.addStack(); g2.spacing = 8;
-  tile(g2, "每回合動手", toolsPerTurn + " 次", "被你中斷 " + (i.interrupts || 0) + " 次", C.actual, tw, 18);
+  tile(g2, "每回合動手", toolsPerTurn + " 次", "被你中斷 " + (i.interrupts || 0) + " 次", C.actual, tw, 16);
   const v = i.versions || [];
-  tile(g2, "Claude Code 版本", v.length ? v[2] + " 個" : "—", v.length ? v[0] + " → " + v[1] : "", C.actual, tw, 18);
+  tile(g2, "Claude Code 版本", v.length ? v[2] + " 個" : "—", v.length ? v[0] + " → " + v[1] : "", C.actual, tw, 16);
 }
 
 // ---- 速度：各模型 tok/s（近 30 天中位數） ----
