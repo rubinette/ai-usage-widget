@@ -1,5 +1,14 @@
 # 更新紀錄
 
+## 2026.11.30.7
+
+- **「Claude」、「Codex」、「Antigravity」三個用量頁改成同一種版面**：三種尺寸都一樣，只有顏色不同。小尺寸是近 30 天總量、實際使用（Claude、Antigravity）與今天、每日長條圖、累計與連續天數。中、大尺寸是「近 30 天總量」（比前 30 天）、「今天」（快取多少）、「累計」（連續幾天）三格加每日長條圖；大尺寸再加「每日總用量」右側的實際使用與快取占比，以及半年熱力圖。最下面一行是單日最高與這一家方案的 5 小時、每週額度（Claude、ChatGPT、Antigravity 用得最多的那一組），讀不到額度時改寫最長連續天數。
+- **Claude 用量頁改看總量**：大數字與長條圖從「實際使用」改成跟另外兩家一樣含快取的總量，長條改用平方根高度，用量特別多的一天不會把其他天壓平；實際使用與快取占比移到副標。頁面上的 5 小時、每週額度列與小尺寸的額度進度條拿掉，改成最下面一行（完整的額度與倒數在「Claude 額度」頁）。大尺寸多了半年熱力圖，跟「Claude 日曆」頁一樣看實際使用。
+- **Codex 頁**：第二格改成「最新一天」與日期（取代原本的「統計到 11/25」；統計到 Mac 匯出的當天時寫「今天」），連續天數併進「累計」格，最長連續天數只在讀不到 ChatGPT 額度時出現在最下面一行。
+- Mac 端：`ai-usage.json` 新增 `lifetime`（帳本裡每一天的 token 總和，含快取）與 `peak`（單日最高）。Mac 還沒更新時，Claude 頁的累計與單日最高顯示「–」。
+- 更新：手機用一鍵更新；Mac 端 `git pull` 後重跑 `bash install.sh`（Claude 頁的累計與單日最高要 Mac 更新後才有）。
+- 驗證：golden test 用 `-update` 重寫後，`full` 與 `fallback` 的 `ai-usage.json` 差異只有新增的 `lifetime`、`peak` 兩個欄位，數值（6,541,860／1,102,813 與 293,083／154,300）跟直接加總 `usage-daily.csv` 帳本的結果相同。`go test ./...` 全過，`bash mac/build.sh` 重編、`bash mac/build.sh --check` 通過，`node --check --input-type=module` 通過。無頭 Chrome 預覽 Claude、Codex、Antigravity 3 頁 × 3 尺寸，在 `402x874` 與 `466x678` 各 9 個小工具全數 `title=done`、沒有紅框或「⚠」；另外用示範資料改出的五種舊資料在 `466x678` 跑同樣的檢查也全數通過、沒有出錯：拿掉 `lifetime`、`peak`（Claude 頁的累計與單日最高顯示「–」）、`codex` 與 `antigravity` 為 `null`、`daily` 為空陣列、兩個欄位不存在（顯示「這份資料還沒有這一頁」）。故意拿掉 `antigravity.last30` 時預覽停在 `title=widget preview`，確認這項檢查抓得到出錯。README 的 1、15、16 號模擬圖（各 3 張）與 2、3、6、7、9、12、13 號小尺寸圖用目前的預覽器重截，像素尺寸跟舊圖相同（標題的 ✻ 在預覽器裡是 SF Symbol 的替代圓點）。
+
 ## 2026.11.30.6
 
 - **顯示 Claude Code 資料的頁面，名稱都有「Claude」**：「編輯小工具」的 Script 清單裡，Claude 的頁面改名為「AI Token 用量・Claude」（用量）、「Claude 額度」、「Claude 趣味」、「Claude 花絮」（原「更多」，跟頁面標題一致）、「Claude 日曆」、「Claude 洞察」、「Claude 速度」、「Claude 費用」，不會再跟「Codex」、「Antigravity」搞混。小尺寸的標題也改成「Claude 趣味」等（中、大尺寸原本就有）。

@@ -27,7 +27,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.6";
+const VERSION = "2026.11.30.7";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -321,11 +321,6 @@ function labeledBars(values, color, w, h, ticks, highlight) {
   });
   return dc.getImage();
 }
-function dailyChart(w, d, key, color, cw, ch) {
-  const n = d.daily.length;
-  addImg(w, labeledBars(d.daily.map(x => x[key]), color, cw, ch,
-    [[0, md(d.daily[0].date)], [Math.floor(n / 2), md(d.daily[Math.floor(n / 2)].date)], [n - 1, md(d.daily[n - 1].date)]]), cw, ch + 12);
-}
 function hourChart(w, d, cw, ch) {
   const vals = d.hours.map(x => x[0]);
   addImg(w, labeledBars(vals, C.cache, cw, ch, [[0, "0"], [6, "6"], [12, "12"], [18, "18"], [23, "23"]],
@@ -419,20 +414,6 @@ function resetText(x, short) {
   return short ? "週" + wd + "重置" : "週" + wd + " " + shortTime(x.resets).split(" ")[1] + " 重置";
 }
 function mainLimits(d) { return (d.limits || []).filter(x => !x.label.startsWith("每週 ")); }
-// 「5 小時 10%・2 小時後重置｜每週 13%」
-function limitsLine(w, d, size) {
-  const L = mainLimits(d);
-  if (!L.length) return;
-  const r = w.addStack();
-  r.centerAlignContent();
-  L.forEach((x, i) => {
-    if (i) label(r, "｜", size, C.dim);
-    const p = limitPct(x);
-    label(r, x.label + " ", size, C.dim);
-    label(r, p + "%", size, limitColor(p), "bold");
-    if (i === 0) label(r, "・" + resetText(x, true), size, C.dim);
-  });
-}
 function limitRow(w, x, width) {
   const p = limitPct(x);
   const h = w.addStack();
@@ -452,53 +433,134 @@ function limitRow(w, x, width) {
 }
 
 // ---------- 頁面 ----------
-function usagePage(w, d, family) {
-  const L = d.last30, P = d.prev30;
-  const cacheShare = L.total ? Math.round(L.cache / L.total * 1000) / 10 : 0;
+// ---- 用量：Claude, Codex and Antigravity share one layout ----
+// Each page turns its part of ai-usage.json into u, and usageLayout draws every u the same way:
+//   name, hex                      title and colour
+//   last30, prev30                 tokens, cache included
+//   actual30, cacheShare           tokens without cache and the cache's % of last30, or null with no split (Codex)
+//   latest                         the newest day's tile: { label, total, sub }
+//   bars, heat                     [date, tokens] for the last 30 days and for up to half a year, ending at the newest day
+//   lifetime, peak, streak, best   null when the source leaves them out (an older Mac, or OpenAI's statistics)
+//   plan                           { name, limits: 5 小時 and 每週 } for the footer, or null
+const CODEX = "#9a7fe0";        // not Claude's orange, nor the green / amber / red that mean limit levels
+const ANTIGRAVITY = "#2e9e9b";  // teal, distinct from Claude's terracotta and Codex's purple
+function usageTitle(name, family) { return family === "small" ? name : name + " 用量"; }
+function usagePlan(name, limits) {
+  const L = windows({ limits: limits || [] }).filter(Boolean);
+  return L.length ? { name, limits: L } : null;
+}
+// Claude and Antigravity count up to today and split out the cache.
+function splitTotals(L, P, T) {
+  return { last30: L.total, prev30: P.total, actual30: L.actual, cacheShare: L.total ? Math.round(L.cache / L.total * 1000) / 10 : 0,
+    latest: { label: "今天", total: T.total, sub: T.total ? "快取 " + fmt(T.cache) : "今天還沒用" } };
+}
+function noUsage(w, d, title, hex, head, body) {
+  header(w, d, title, new Color(hex));
+  w.addSpacer(8);
+  label(w, head, 13, C.text, "bold");
+  label(w, body, 10, C.dim).lineLimit = 4;
+  w.addSpacer();
+}
+function usageLayout(w, d, family, u) {
+  const cw = contentWidth(family), color = new Color(u.hex);
+  const known = (n, f) => n == null ? "–" : f(n);
+  const days = n => known(n, v => v + " 天");
+  // Days run from thousands to billions of tokens; on a linear scale one big day flattens the rest, so bars use the square root.
+  const heights = u.bars.map(v => Math.sqrt(v[1]));
+  header(w, d, usageTitle(u.name, family), color);
   if (family === "small") {
-    header(w, d, "Claude");
     w.addSpacer(6);
-    label(w, "近 30 天實際使用", 10, C.actual, "bold");
-    label(w, fmt(L.actual), 26, C.text, "round");
-    label(w, "快取 " + fmt(L.cache) + "・今天 " + fmt(d.today.actual), 9, C.dim);
+    label(w, "近 30 天總量", 10, color, "bold");
+    label(w, fmt(u.last30), 26, C.text, "round");
+    label(w, (u.actual30 == null ? "" : "實際 " + fmt(u.actual30) + "・") + u.latest.label + " " + fmt(u.latest.total), 9, C.dim);
     w.addSpacer();
-    const cw = contentWidth(family);
-    addImg(w, bars(d.daily.map(x => x.actual), C.actual, cw, 22), cw, 22);
-    const five = mainLimits(d)[0];
-    if (five) {
-      w.addSpacer(6);
-      const r = w.addStack();
-      r.centerAlignContent();
-      label(r, five.label + " ", 9, C.dim);
-      label(r, limitPct(five) + "%", 9, limitColor(limitPct(five)), "bold");
-      r.addSpacer(5);
-      const bw = Math.min(80, cw - 56);  // 56 pt holds 「5 小時 100%」 and the gap
-      addImg(r, progress(bw, limitPct(five), limitColor(limitPct(five)), 5), bw, 5);
-    }
+    addImg(w, bars(heights, color, cw, 22), cw, 22);
+    w.addSpacer(6);
+    label(w, "累計 " + known(u.lifetime, fmt) + "・連續 " + days(u.streak), 9, C.dim);
     return;
   }
-  const cw = contentWidth(family);
-  header(w, d, "Claude 用量");
-  w.addSpacer(6);
+  const vs = change(u.last30, u.prev30);
+  w.addSpacer(S(6, 10));
   tiles(w, [
-    ["近 30 天實際", fmt(L.actual), "比前 30 天 " + change(L.actual, P.actual), C.actual],
-    ["快取", fmt(L.cache), "占全部 " + cacheShare + "%", C.cache],
-    ["今天", fmt(d.today.actual), "快取 " + fmt(d.today.cache), C.actual],
+    ["近 30 天總量", fmt(u.last30), vs ? "比前 30 天 " + vs : "前 30 天沒用", color],
+    [u.latest.label, fmt(u.latest.total), u.latest.sub, color],
+    ["累計", known(u.lifetime, fmt), "連續 " + days(u.streak), color],
   ], cw);
+  const n = u.bars.length - 1, chart = h => addImg(w, labeledBars(heights, color, cw, h,
+    [0, n >> 1, n].map(i => [i, md(u.bars[i][0])])), cw, h + 12);
+  const footer = size => {
+    const r = w.addStack();
+    r.centerAlignContent();
+    if (!u.plan) return label(r, "單日最高 " + known(u.peak, fmt) + "・最長連續 " + days(u.best), size, C.dim);
+    label(r, "單日最高 " + known(u.peak, fmt), size, C.dim);
+    u.plan.limits.forEach((x, i) => {
+      label(r, (i ? "｜" : "・" + u.plan.name + " ") + x.label + " ", size, C.dim);
+      label(r, limitPct(x) + "%", size, limitColor(limitPct(x)), "bold");
+    });
+  };
   if (family === "medium") {
     w.addSpacer(6);
-    dailyChart(w, d, "actual", C.actual, cw, 26);
+    chart(26);
     w.addSpacer(3);
-    limitsLine(w, d, 10);
+    footer(10);
     w.addSpacer();
     return;
   }
-  w.addSpacer(16);
-  label(w, "每日實際使用", 12, C.dim, "bold");
+  w.addSpacer(12);
+  const sec = w.addStack();
+  sec.centerAlignContent();
+  label(sec, "每日總用量", 12, C.dim, "bold");
+  sec.addSpacer();
+  label(sec, u.actual30 != null ? "實際 " + fmt(u.actual30) + "・快取 " + u.cacheShare + "%"
+    : vs ? "前 30 天 " + vs : "最長 " + days(u.best), 10, C.dim);
   w.addSpacer(6);
-  dailyChart(w, d, "actual", C.actual, cw, 92);
+  chart(50);
   w.addSpacer();
-  mainLimits(d).forEach((x, i) => { if (i) w.addSpacer(12); limitRow(w, x, cw); });
+  const img = calendarGrid(u.heat, 26, cw, 2, true, u.hex);
+  addImg(w, img, cw, img.size.height);
+  w.addSpacer();
+  footer(11);
+}
+function usagePage(w, d, family) {
+  usageLayout(w, d, family, {
+    name: "Claude", hex: "#d97757", ...splitTotals(d.last30, d.prev30, d.today),
+    bars: d.daily.map(x => [x.date, x.actual + x.cache]), heat: d.calendar,
+    lifetime: d.lifetime, peak: d.peak, streak: d.streak, best: d.best_streak, plan: usagePlan("Claude", d.limits),
+  });
+}
+// Codex：OpenAI's daily statistics for the whole account. They lag a day or two and split days by UTC,
+// so the newest day is rarely today and there is no cache split.
+function codexPage(w, d, family) {
+  const x = d.codex, title = usageTitle("Codex", family);
+  if (x === undefined) return oldData(w, title, d);
+  if (!x || !x.daily.length) return noUsage(w, d, title, CODEX, ...(x
+    ? ["還沒有 Codex 用量", "Codex 還沒有每天的統計，用過一兩天後就會出現。"]
+    : ["讀不到 Codex 用量", "這台 Mac 沒找到 Codex，或讀不到它的用量。裝好 Codex CLI 並登入後，下一次匯出就會出現。"]));
+  const last = x.daily.slice(-30), sum = a => a.reduce((s, v) => s + v[1], 0), [date, total] = last[last.length - 1];
+  // ChatGPT's limits are the ones Codex spends.
+  const gpt = (d.others || []).find(o => o.name === "ChatGPT");
+  usageLayout(w, d, family, {
+    name: "Codex", hex: CODEX, last30: sum(last), prev30: sum(x.daily.slice(-60, -30)), actual30: null, cacheShare: null,
+    latest: { label: date === d.range[1] ? "今天" : "最新一天", total, sub: md(date) }, bars: last, heat: x.daily,
+    lifetime: x.lifetime, peak: x.peak, streak: x.streak, best: x.best_streak, plan: gpt ? usagePlan("ChatGPT", gpt.limits) : null,
+  });
+}
+// Antigravity：local transcripts plus the Mac's ledger, by local day.
+function antigravityPage(w, d, family) {
+  const x = d.antigravity, title = usageTitle("Antigravity", family);
+  if (x === undefined) return oldData(w, title, d);
+  if (!x || !x.daily.length) return noUsage(w, d, title, ANTIGRAVITY, ...(x
+    ? ["還沒有 Antigravity 用量", "這台 Mac 還沒有可統計的本機對話紀錄，用 Antigravity 對話後就會出現。"]
+    : ["沒找到 Antigravity", "這台 Mac 沒找到 Antigravity（CLI 或 App）。安裝並使用後，下一次匯出就會出現。"]));
+  // The footer shows the fullest of Antigravity's quota pools (Gemini, Claude/GPT); a tie keeps the first.
+  const top = pool => Math.max(-1, ...windows(pool).filter(Boolean).map(limitPct));
+  const pool = (d.others || []).filter(o => o.name === "Antigravity" && (o.limits || []).length)
+    .reduce((a, b) => !a || top(b) > top(a) ? b : a, null);
+  usageLayout(w, d, family, {
+    name: "Antigravity", hex: ANTIGRAVITY, ...splitTotals(x.last30, x.prev30, x.today), bars: x.daily.slice(-30), heat: x.daily,
+    lifetime: x.lifetime, peak: x.peak, streak: x.streak, best: x.best_streak,
+    plan: pool ? usagePlan(pool.models || "Antigravity", pool.limits) : null,
+  });
 }
 
 function funPage(w, d, family) {
@@ -802,164 +864,6 @@ function othersPage(w, d, family) {
   let top = null;
   pools.forEach(pool => pool.limits.forEach(x => { if (limitPct(x) > (top ? limitPct(top.x) : 0)) top = { pool, x }; }));
   if (top) label(w, "最滿 " + (top.pool.models || top.pool.name) + " " + top.x.label + "・" + poolReset(top.x), 9, C.dim);
-}
-
-// ---- Codex：tokens per day, from the Codex account's own statistics ----
-// The server's newest day lags a day or two, so the page says 「統計到 11/28」 and never 「今天」.
-const CODEX = "#9a7fe0";  // not Claude's orange, nor the green / amber / red that mean limit levels
-function codexPage(w, d, family) {
-  const title = family === "small" ? "Codex" : "Codex 用量";
-  if (d.codex === undefined) return oldData(w, title, d);
-  const x = d.codex, cw = contentWidth(family), color = new Color(CODEX);
-  header(w, d, title, color);
-  if (!x || !x.daily.length) {
-    w.addSpacer(8);
-    label(w, x ? "還沒有 Codex 用量" : "讀不到 Codex 用量", 13, C.text, "bold");
-    label(w, x ? "Codex 還沒有每天的統計，用過一兩天後就會出現。"
-      : "這台 Mac 沒找到 Codex，或讀不到它的用量。裝好 Codex CLI 並登入後，下一次匯出就會出現。", 10, C.dim).lineLimit = 4;
-    w.addSpacer();
-    return;
-  }
-  const last = x.daily.slice(-30), total = a => a.reduce((s, v) => s + v[1], 0);
-  // Days run from 1 M to 140 M tokens; on a linear scale one big day flattens the rest, so bars use the square root.
-  const heights = last.map(v => Math.sqrt(v[1]));
-  const l30 = total(last), vs = change(l30, total(x.daily.slice(-60, -30)));
-  const versus = vs ? "比前 30 天 " + vs : "前 30 天沒用";
-  const through = "統計到 " + md(last[last.length - 1][0]);
-  const known = (n, f) => n == null ? "–" : f(n);  // summary fields are null when the server leaves them out
-  const days = n => known(n, v => v + " 天");
-  // ChatGPT's limits are the ones Codex spends, so they take the place of Claude's limits line.
-  const gpt = (d.others || []).find(o => o.name === "ChatGPT");
-  const gptLimits = gpt ? windows({ limits: gpt.limits || [] }).filter(Boolean) : [];
-  if (family === "small") {
-    w.addSpacer(6);
-    label(w, "近 30 天", 10, color, "bold");
-    label(w, fmt(l30), 26, C.text, "round");
-    label(w, versus, 9, C.dim);
-    w.addSpacer();
-    addImg(w, bars(heights, color, cw, 22), cw, 22);
-    w.addSpacer(6);
-    label(w, through + "・連續 " + days(x.streak), 9, C.dim);
-    return;
-  }
-  w.addSpacer(S(6, 10));
-  tiles(w, [
-    ["近 30 天", fmt(l30), versus, color],
-    ["累計", known(x.lifetime, fmt), "單日最高 " + known(x.peak, fmt), color],
-    ["連續", days(x.streak), "最長 " + days(x.best_streak), color],
-  ], cw);
-  const n = last.length - 1, chart = h => addImg(w, labeledBars(heights, color, cw, h,
-    [0, n >> 1, n].map(i => [i, md(last[i][0])])), cw, h + 12);
-  const footer = size => {
-    const r = w.addStack();
-    r.centerAlignContent();
-    label(r, through, size, C.dim);
-    gptLimits.forEach((y, i) => {
-      label(r, (i ? "｜" : "・ChatGPT ") + y.label + " ", size, C.dim);
-      label(r, limitPct(y) + "%", size, limitColor(limitPct(y)), "bold");
-    });
-  };
-  if (family === "medium") {
-    w.addSpacer(6);
-    chart(26);
-    w.addSpacer(3);
-    footer(10);
-    w.addSpacer();
-    return;
-  }
-  w.addSpacer(12);
-  label(w, "每日用量", 12, C.dim, "bold");
-  w.addSpacer(6);
-  chart(50);
-  w.addSpacer();
-  const img = calendarGrid(x.daily, 26, cw, 2, true, CODEX);
-  addImg(w, img, cw, img.size.height);
-  w.addSpacer();
-  footer(11);
-}
-
-// ---- Antigravity：tokens per day, from local Antigravity transcripts + ledger ----
-const ANTIGRAVITY = "#2e9e9b";  // teal, distinct from Claude's terracotta and Codex's purple
-function antigravityPage(w, d, family) {
-  const title = family === "small" ? "Antigravity" : "Antigravity 用量";
-  if (d.antigravity === undefined) return oldData(w, title, d);
-  const x = d.antigravity, cw = contentWidth(family), color = new Color(ANTIGRAVITY);
-  header(w, d, title, color);
-  if (!x || !x.daily.length) {
-    w.addSpacer(8);
-    label(w, x ? "還沒有 Antigravity 用量" : "沒找到 Antigravity", 13, C.text, "bold");
-    label(w, x ? "這台 Mac 還沒有可統計的本機對話紀錄，用 Antigravity 對話後就會出現。"
-      : "這台 Mac 沒找到 Antigravity（CLI 或 App）。安裝並使用後，下一次匯出就會出現。", 10, C.dim).lineLimit = 4;
-    w.addSpacer();
-    return;
-  }
-  const last = x.daily.slice(-30);
-  // Daily totals vary from tens of thousands to tens of millions of tokens, so bars use square-root heights.
-  const heights = last.map(v => Math.sqrt(v[1]));
-  const l30 = x.last30.total, vs = change(l30, x.prev30.total);
-  const cacheShare = l30 ? Math.round(x.last30.cache / l30 * 1000) / 10 : 0;
-  // Pick the Antigravity quota pool with the highest used percentage for the footer (ties keep first).
-  const agyPools = (d.others || []).filter(o => o.name === "Antigravity" && (o.limits || []).length);
-  let agyPool = agyPools[0] || null, topPct = -1;
-  agyPools.forEach(pool => {
-    const p = Math.max(-1, ...windows({ limits: pool.limits || [] }).filter(Boolean).map(limitPct));
-    if (p > topPct) { topPct = p; agyPool = pool; }
-  });
-  const agyLimits = agyPool ? windows({ limits: agyPool.limits || [] }).filter(Boolean) : [];
-  if (family === "small") {
-    w.addSpacer(6);
-    label(w, "近 30 天總量", 10, color, "bold");
-    label(w, fmt(l30), 26, C.text, "round");
-    label(w, "實際 " + fmt(x.last30.actual) + "・今天 " + fmt(x.today.total), 9, C.dim);
-    w.addSpacer();
-    addImg(w, bars(heights, color, cw, 22), cw, 22);
-    w.addSpacer(6);
-    label(w, "累計 " + fmt(x.lifetime) + "・連續 " + x.streak + " 天", 9, C.dim);
-    return;
-  }
-  w.addSpacer(S(6, 10));
-  tiles(w, [
-    ["近 30 天總量", fmt(l30), "實際 " + fmt(x.last30.actual), color],
-    ["今天", fmt(x.today.total), x.today.total ? "快取 " + fmt(x.today.cache) : "今天還沒用", color],
-    ["累計", fmt(x.lifetime), "連續 " + x.streak + " 天", color],
-  ], cw);
-  const n = last.length - 1, chart = h => addImg(w, labeledBars(heights, color, cw, h,
-    [0, n >> 1, n].map(i => [i, md(last[i][0])])), cw, h + 12);
-  const footer = size => {
-    const r = w.addStack();
-    r.centerAlignContent();
-    if (agyLimits.length) {
-      label(r, "最高 " + fmt(x.peak), size, C.dim);
-      const pn = agyPool.models || "Antigravity";
-      agyLimits.forEach((y, i) => {
-        label(r, (i ? "｜" : "・" + pn + " ") + y.label + " ", size, C.dim);
-        label(r, limitPct(y) + "%", size, limitColor(limitPct(y)), "bold");
-      });
-    } else {
-      label(r, "單日最高 " + fmt(x.peak) + "・最長連續 " + x.best_streak + " 天", size, C.dim);
-    }
-  };
-  if (family === "medium") {
-    w.addSpacer(6);
-    chart(26);
-    w.addSpacer(3);
-    footer(10);
-    w.addSpacer();
-    return;
-  }
-  w.addSpacer(12);
-  const sec = w.addStack();
-  sec.centerAlignContent();
-  label(sec, "每日總用量", 12, C.dim, "bold");
-  sec.addSpacer();
-  label(sec, (vs ? "前 30 天 " + vs + "・" : "最長 " + x.best_streak + " 天・") + "快取 " + cacheShare + "%", 10, C.dim);
-  w.addSpacer(6);
-  chart(50);
-  w.addSpacer();
-  const img = calendarGrid(x.daily, 26, cw, 2, true, ANTIGRAVITY);
-  addImg(w, img, cw, img.size.height);
-  w.addSpacer();
-  footer(11);
 }
 
 // ---- 日曆：半年熱力圖 ----

@@ -1210,6 +1210,7 @@
   "replies": 5,
   "total": 293083
  },
+ "lifetime": 293083,
  "limits": [],
  "longest_reply": [
   900,
@@ -1248,6 +1249,7 @@
    "plan": null
   }
  ],
+ "peak": 154300,
  "prev30": {
   "actual": 0,
   "cache": 0,

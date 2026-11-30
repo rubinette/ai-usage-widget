@@ -59,6 +59,8 @@ type summary struct {
 	BestStreak      int                        `json:"best_streak"`
 	Streak          int                        `json:"streak"`
 	ActiveDays      int                        `json:"active_days"`
+	Lifetime        int64                      `json:"lifetime"` // every ledger day's tokens, cache included
+	Peak            int64                      `json:"peak"`     // the largest one-day sum of those tokens
 	Busiest         dayUse                     `json:"busiest"`
 	Hours           [24][2]int64               `json:"hours"`
 	Weekdays        [7]int64          `json:"weekdays"`
@@ -117,14 +119,19 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 	}
 
 	var byModel ordered[string, int64]
-	perDay, active := map[string]int64{}, map[string]bool{}
+	perDay, active, dayTokens := map[string]int64{}, map[string]bool{}, map[string]int64{}
 	for _, k := range s.rows.keys {
 		r := s.rows.m[k]
 		if k.day >= d(29) {
 			*byModel.at(k.model) += r.tokens()
 		}
 		perDay[k.day] += r[0] + r[1]
+		dayTokens[k.day] += r.tokens()
+		sum.Lifetime += r.tokens()
 		active[k.day] = true
+	}
+	for _, n := range dayTokens {
+		sum.Peak = max(sum.Peak, n)
 	}
 	sum.Models = [][2]any{}
 	for _, m := range byModel.top(5, func(v *int64) float64 { return float64(*v) }) {

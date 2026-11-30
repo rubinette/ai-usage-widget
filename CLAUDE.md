@@ -202,6 +202,7 @@ cd tools/preview && python3 -m http.server 8765   # 開 http://127.0.0.1:8765/?d
 ## 使用者想改版面時
 
 版面在 `ios/AI Token 用量.js`，每頁一個函式（`usagePage`…`costPage`，鎖定畫面是 `lockPage`）；大尺寸用 `BIG` 與 `S(小, 大)` 切換字級。
+Claude、Codex、Antigravity 三個用量頁共用 `usageLayout`（各頁函式只整理資料），改一頁的版面三頁一起變。
 改完先用上面的預覽器給使用者看，確認後再部署。
 
 部署：把 `.js` 複製到 `~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents/` 與 `~/.ai-usage-widget/`，

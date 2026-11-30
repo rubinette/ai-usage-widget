@@ -14,7 +14,7 @@ Antigravity CLI 本機對話紀錄     ─┼─▶ ai-usage.json ─▶ Scripta
 claude、codex、agy 額度與 Codex  ─┘
 ```
 
-- **跨工具總覽與個別頁面**：「各家」（主腳本「AI Token 用量」）並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的 5 小時與每週額度；「Codex」與「Antigravity」各有獨立的每日 token 用量頁。
+- **跨工具總覽與個別頁面**：「各家」（主腳本「AI Token 用量」）並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的 5 小時與每週額度；「Claude」、「Codex」與「Antigravity」各有一頁每日 token 用量，三頁版面相同。
 - **Claude Code 深度統計**：Claude（用量）、Claude 額度、Claude 趣味、Claude 花絮、Claude 日曆、Claude 洞察、Claude 速度與 Claude 費用 8 頁統計本機 Claude Code CLI 紀錄，頁名都有「Claude」，在 Script 清單裡不會跟 Codex、Antigravity 的頁面搞混（鎖定畫面與 Siri 語音摘要目前也報 Claude 的額度與今日 token 用量）。
 
 ## 交給 AI 代理自動設定（推薦）
@@ -40,9 +40,9 @@ AI 代理會檢查環境、執行 `install.sh`、用 `doctor.sh` 驗證，再告
 | Script 名稱 | 頁面 | 適用工具 | 內容 |
 | --- | --- | --- | --- |
 | AI Token 用量 | 各家方案額度 | Claude / Codex / Antigravity | Claude、ChatGPT（Codex）、Antigravity 的 5 小時與每週額度並排，各自的重置時間 |
-| AI Token 用量・Codex | Codex 用量 | Codex | Codex 每天用了多少 token：近 30 天與前 30 天比較、累計、連續天數、每日長條圖、半年熱力圖 |
-| AI Token 用量・Antigravity | Antigravity 用量 | Antigravity | Antigravity 每天用了多少 token：近 30 天與今天總量（含實際／快取明細）、累計、連續天數、每日長條圖、半年熱力圖 |
-| AI Token 用量・Claude | 用量 | Claude Code | 近 30 天實際使用、快取、今天、每日長條圖、5 小時與每週額度 |
+| AI Token 用量・Codex | Codex 用量 | Codex | Codex 每天用了多少 token：近 30 天總量與前 30 天比較、最新一天、累計、連續天數、每日長條圖、半年熱力圖、單日最高、ChatGPT 的 5 小時與每週額度 |
+| AI Token 用量・Antigravity | Antigravity 用量 | Antigravity | Antigravity 每天用了多少 token：近 30 天總量（含實際／快取明細）與前 30 天比較、今天、累計、連續天數、每日長條圖、半年熱力圖、單日最高、用得最多那一組的 5 小時與每週額度 |
+| AI Token 用量・Claude | 用量 | Claude Code | Claude Code 每天用了多少 token：近 30 天總量（含實際／快取明細）與前 30 天比較、今天、累計、連續天數、每日長條圖、半年熱力圖、單日最高、5 小時與每週額度 |
 | AI Token 用量・Claude 趣味 | 趣味統計 | Claude Code | 連續使用天數、最常用的時段、快取省下多少（依 API 定價估算）、最忙的一天 |
 | AI Token 用量・Claude 花絮 | 花絮 | Claude Code | 工具呼叫次數與排行、對話數、夜貓指數、最長的對話、換算成幾本書 |
 | AI Token 用量・Claude 額度 | 方案額度 | Claude Code | 圓環儀表、即時倒數到重置、照目前速度重置前會用到多少 |
@@ -60,6 +60,9 @@ AI 代理會檢查環境、執行 `install.sh`、用 `doctor.sh` 驗證，再告
 | 小 | 中 | 大 |
 | :-: | :-: | :-: |
 | <img src="docs/images/widgets/1-usage-small.png" width="170" alt="Claude 用量・小"> | <img src="docs/images/widgets/1-usage-medium.png" width="340" alt="Claude 用量・中"> | <img src="docs/images/widgets/1-usage-large.png" width="340" alt="Claude 用量・大"> |
+
+Claude、Codex、Antigravity 三個用量頁版面相同，只有顏色不同：近 30 天總量（含快取）、今天或最新一天、累計與連續天數三格，下面是每日長條圖（大尺寸加半年熱力圖），
+最下面一行是單日最高與這一家方案的 5 小時、每週額度。長條用平方根高度，用量特別多的一天不會把其他天壓平。Claude 的熱力圖跟「Claude 日曆」頁一樣看實際使用（不含快取）。
 
 iPhone 實機（中尺寸）：標題列右邊的 ↻ 表示整條標題列可以點，點了就在主畫面重新整理，不必打開 Scriptable（iOS 17 以上）。
 
@@ -99,7 +102,7 @@ Antigravity 依模型分兩組（Gemini、Claude／GPT），各有 5 小時與�
 | <img src="docs/images/widgets/15-codex-small.png" width="170" alt="Codex・小"> | <img src="docs/images/widgets/15-codex-medium.png" width="340" alt="Codex・中"> | <img src="docs/images/widgets/15-codex-large.png" width="340" alt="Codex・大"> |
 
 數字是 OpenAI 替你的帳號統計的每日 token 數，包含別台裝置與雲端的 Codex，不只這台 Mac。
-OpenAI 的統計大約晚一到兩天，所以這頁沒有「今天」，頁面上會寫統計到哪一天；日期以 UTC 劃分。
+OpenAI 的統計大約晚一到兩天，所以第二格通常是「最新一天」並寫出是哪一天（統計到 Mac 匯出的當天才會寫「今天」）；日期以 UTC 劃分。
 
 ### Antigravity
 
@@ -270,6 +273,7 @@ launchctl kickstart -k gui/$(id -u)/ai-usage-widget.export
 ## 修改
 
 - 版面都在 `ios/AI Token 用量.js`，每一頁是一個函式：`usagePage`、`funPage`、`morePage`、`limitsPage`、`othersPage`、`codexPage`、`antigravityPage`、`calendarPage`、`insightPage`、`speedPage`、`costPage`，鎖定畫面是 `lockPage`。
+  三個用量頁（`usagePage`、`codexPage`、`antigravityPage`）只把各自的資料整理成同一個形狀，交給共用的 `usageLayout` 畫。
   大尺寸用 `BIG` 與 `S(小, 大)` 切換字級；`contentWidth(family)` 從 `WIDGET_WIDTHS`（Apple 公布的各機型小工具寬度）算內容寬；固定寬度的列超過它，左右兩邊就會被邊框切掉。
   表上沒有的新機型，在小工具的 Parameter 填「尺規」，讀出實際寬度後加一列。
 - 資料欄位在 Mac 端 `mac/summary.go` 的 `summary`（`summarize` 與 `export` 組出來）；加欄位後小工具才讀得到。
