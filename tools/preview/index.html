@@ -134,13 +134,15 @@ function render(st, el, isRoot) {
       else { c.style.flex = "0 0 " + it.spacer + "px"; } el.appendChild(c); }
   }
 }
+// Only single-line text: a wrapped one is clamped to its lines instead (need() measures it as one long line).
 function shrink(root) {
-  root.querySelectorAll(".t").forEach(t => { const min = +t.dataset.min || 1; let s = parseFloat(t.style.fontSize), base = s;
+  root.querySelectorAll(".t:not(.wrap)").forEach(t => { const min = +t.dataset.min || 1; let s = parseFloat(t.style.fontSize), base = s;
     // Measure an unconstrained copy of the text, since WebKit reports scrollWidth == clientWidth for an ellipsized box.
     const need = () => { const c = t.cloneNode(true);
       c.style.cssText += ";position:absolute;visibility:hidden;width:max-content;max-width:none;overflow:visible";
       document.body.appendChild(c); const w = c.getBoundingClientRect().width; c.remove(); return w; };
-    while (need() > t.clientWidth && s > base * min) { s -= 0.25; t.style.fontSize = s + "px"; } });
+    // clientWidth is rounded to whole pixels, so it can call text that fits too wide.
+    while (need() > t.getBoundingClientRect().width + 0.5 && s > base * min) { s -= 0.25; t.style.fontSize = s + "px"; } });
 }
 
 const src = await (await fetch("w.js?" + Date.now())).text();
