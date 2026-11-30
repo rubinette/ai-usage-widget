@@ -78,6 +78,9 @@ func runCase(t *testing.T, dir string) {
 	}
 
 	got := map[string][]byte{"usage-daily.csv": read(t, filepath.Join(e.state, "usage-daily.csv"))}
+	if b, err := os.ReadFile(filepath.Join(e.state, "antigravity-daily.csv")); err == nil {
+		got["antigravity-daily.csv"] = b
+	}
 	for _, f := range files(t, e.widget) {
 		got["widget/"+f] = read(t, filepath.Join(e.widget, f))
 	}
@@ -280,7 +283,7 @@ func TestSkipPages(t *testing.T) {
 	got := files(t, e.widget)
 	want := []string{"Claude Token 用量.js", "Claude Token 用量・日曆.js", "Claude Token 用量・更多.js", "Claude Token 用量・洞察.js",
 		"Claude Token 用量・費用.js", "Claude Token 用量・趣味.js", "Claude Token 用量・速度.js", "Claude Token 用量・額度.js", "Claude Token 用量・各家.js",
-		"Claude Token 用量・Codex.js"}
+		"Claude Token 用量・Codex.js", "Claude Token 用量・Antigravity.js"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

@@ -30,7 +30,7 @@ import (
 const widgetScript = "Claude Token 用量.js"
 
 // The pages that get a script of their own; the main script is the usage page.
-var pages = []string{"趣味", "更多", "狀態", "寵物", "額度", "各家", "Codex", "日曆", "洞察", "速度", "費用"}
+var pages = []string{"趣味", "更多", "狀態", "寵物", "額度", "各家", "Codex", "Antigravity", "日曆", "洞察", "速度", "費用"}
 
 func export(e env) error {
 	p := loadPrices(e)
@@ -47,6 +47,10 @@ func export(e env) error {
 	if err := writeLedger(ledger, &s.rows); err != nil {
 		return err
 	}
+	agyUsage, err := exportAntigravity(e)
+	if err != nil {
+		return err
+	}
 	if info, err := os.Stat(e.widget); err == nil && info.IsDir() {
 		if err := inTime(func() error { return copyScripts(e) }); err != nil {
 			return err
@@ -55,6 +59,7 @@ func export(e env) error {
 		sum.Live, sum.RemoteSessions = liveSessions(e)
 		sum.Limits = planLimits(e)
 		sum.Others, sum.Codex = otherPlans(e)
+		sum.Antigravity = agyUsage
 		sum.Heartbeat = readHeartbeat(e.state)
 		var b bytes.Buffer
 		enc := json.NewEncoder(&b)

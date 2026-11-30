@@ -82,6 +82,7 @@ type summary struct {
 	Limits          []limit                    `json:"limits"`
 	Others          []otherPlan                `json:"others"`
 	Codex           *codexUsage                `json:"codex"`
+	Antigravity     *antigravityUsage          `json:"antigravity"`
 	Heartbeat       map[string]json.RawMessage `json:"heartbeat"`
 }
 

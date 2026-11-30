@@ -1,0 +1,224 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestExportAntigravityPresence(t *testing.T) {
+	now := othersNow(t)
+
+	t.Run("absent when no CLI, brain dir, or ledger", func(t *testing.T) {
+		t.Setenv("PATH", t.TempDir())
+		tmp := t.TempDir()
+		e := env{now: now, home: filepath.Join(tmp, "home"), state: filepath.Join(tmp, "state"), days: 90}
+		os.MkdirAll(e.home, 0o755)
+		os.MkdirAll(e.state, 0o755)
+
+		got, err := exportAntigravity(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != nil {
+			t.Fatalf("got %+v, want nil", got)
+		}
+		if _, err := os.Stat(filepath.Join(e.state, "antigravity-daily.csv")); !os.IsNotExist(err) {
+			t.Fatalf("expected no antigravity-daily.csv, got err=%v", err)
+		}
+	})
+
+	t.Run("present with CLI and legacy zero-token transcripts encodes empty slices and no CSV", func(t *testing.T) {
+		tmp := t.TempDir()
+		e := env{now: now, home: filepath.Join(tmp, "home"), state: filepath.Join(tmp, "state"), days: 90}
+		bin := filepath.Join(e.home, ".local/bin")
+		logDir := filepath.Join(e.home, ".gemini/antigravity-cli/brain/legacy-conv/.system_generated/logs")
+		os.MkdirAll(bin, 0o755)
+		os.MkdirAll(logDir, 0o755)
+		os.MkdirAll(e.state, 0o755)
+		os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
+		os.WriteFile(filepath.Join(logDir, "transcript.jsonl"), []byte(
+			`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T04:00:00Z","content":"hi"}`+"\n",
+		), 0o644)
+
+		got, err := exportAntigravity(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil {
+			t.Fatal("got nil, want non-nil antigravityUsage")
+		}
+		b, _ := json.Marshal(got)
+		if !bytes.Contains(b, []byte(`"daily":[]`)) || !bytes.Contains(b, []byte(`"models":[]`)) {
+			t.Fatalf("expected empty JSON arrays for daily and models, got %s", b)
+		}
+		if _, err := os.Stat(filepath.Join(e.state, "antigravity-daily.csv")); !os.IsNotExist(err) {
+			t.Fatalf("expected no antigravity-daily.csv when 0 rows, got err=%v", err)
+		}
+	})
+}
+
+func TestExportAntigravityScanningAndLedger(t *testing.T) {
+	now := othersNow(t) // 2026-11-30 15:04:05 +08:00
+	tmp := t.TempDir()
+	e := env{now: now, home: filepath.Join(tmp, "home"), state: filepath.Join(tmp, "state"), days: 90}
+	os.MkdirAll(e.state, 0o755)
+
+	writeTranscript := func(relDir, cid, content string, mtime time.Time) {
+		t.Helper()
+		p := filepath.Join(e.home, relDir, cid, ".system_generated/logs/transcript.jsonl")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !mtime.IsZero() {
+			os.Chtimes(p, mtime, mtime)
+		}
+	}
+
+	// Pre-existing ledger with an older cleaned-up day (2026-11-28) and an outdated count for 2026-11-29.
+	oldLedger := strings.Join([]string{
+		"date,model,app,input,output,cache_write,cache_read,replies",
+		"2026-11-28,gemini-4-neon-xhigh,CLI,100,20,0,500,1",
+		"2026-11-29,gemini-4-neon-xhigh,CLI,10,5,0,20,1",
+		"2026-10-01,gemini-4-neon-high,CLI,1000,200,0,0,2",
+		"",
+	}, "\r\n")
+	os.WriteFile(filepath.Join(e.state, "antigravity-daily.csv"), []byte(oldLedger), 0o644)
+
+	// Huge >128KB content line to verify bufio.NewReaderSize handles lines >64KB without failing.
+	bigContent := strings.Repeat("x", 150*1024)
+
+	// CLI main conversation:
+	// - 2026-11-29T16:30:00Z is 2026-11-30 00:30+08:00 (local timezone rollover!)
+	// - 2026-11-29T10:00:00Z is 2026-11-29 18:00+08:00 (larger than ledger's 2026-11-29 row, so replaces it)
+	// - RUNNING / PENDING / USER_INPUT / negative / malformed / old (>90d) lines must be skipped or clamped.
+	cliMain := strings.Join([]string{
+		`{"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-11-29T10:00:00Z","content":"hello"}`,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T10:00:00Z","model":"gemini-4-neon-xhigh","input_tokens":50,"output_tokens":10,"cache_read_tokens":100,"content":"` + bigContent + `"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"RUNNING","created_at":"2026-11-30T04:00:00Z","model":"gemini-4-neon-xhigh","input_tokens":999,"output_tokens":999,"cache_read_tokens":999}`,
+		`{"step_index":3,"type":"PLANNER_RESPONSE","status":"PENDING","created_at":"2026-11-30T04:01:00Z","model":"gemini-4-neon-xhigh","input_tokens":999,"output_tokens":999,"cache_read_tokens":999}`,
+		`{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T16:30:00Z","model":"gemini-4-neon-xhigh","input_tokens":200,"output_tokens":50,"cache_read_tokens":300}`,
+		`{"step_index":5,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T05:00:00Z","model":"gemini-4-neon-xhigh","input_tokens":-5,"output_tokens":40,"cache_read_tokens":10,"thinking":123}`,
+		`{"step_index":6,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"not-a-date","model":"gemini-4-neon-xhigh","input_tokens":100}`,
+		`{"step_index":7,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-06-01T00:00:00Z","model":"gemini-4-neon-xhigh","input_tokens":9999}`,
+		`{not valid json "PLANNER_RESPONSE"`,
+		"",
+	}, "\n")
+	writeTranscript(".gemini/antigravity-cli/brain", "conv-main", cliMain, time.Time{})
+
+	// Forked conversation sharing step 1 & step 4 verbatim + adding step 6 on 2026-11-30.
+	cliFork := strings.Join([]string{
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T10:00:00Z","model":"gemini-4-neon-xhigh","input_tokens":50,"output_tokens":10,"cache_read_tokens":100}`,
+		`{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T16:30:00Z","model":"gemini-4-neon-xhigh","input_tokens":200,"output_tokens":50,"cache_read_tokens":300}`,
+		`{"step_index":6,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:00:00Z","model":"gemini-3.5-flash-lite","input_tokens":30,"output_tokens":20,"cache_read_tokens":0}`,
+		"",
+	}, "\n")
+	writeTranscript(".gemini/antigravity-cli/brain", "conv-fork", cliFork, time.Time{})
+
+	// Subagent in separate folder on App, same timestamp as fork step 6 but different step/model/tokens: must count!
+	appSub := `{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:00:00Z","model":"gemini-4-hydrogen-high","input_tokens":400,"output_tokens":100,"cache_read_tokens":500}` + "\n"
+	writeTranscript(".gemini/antigravity/brain", "sub-1", appSub, time.Time{})
+
+	// IDE conversation with empty model -> "unknown"
+	ideConv := `{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:30:00Z","input_tokens":10,"output_tokens":5,"cache_read_tokens":0}` + "\n"
+	writeTranscript(".gemini/antigravity-ide/brain", "ide-1", ideConv, time.Time{})
+
+	// File whose mtime is older than e.days must be skipped completely.
+	oldMtime := now.AddDate(0, 0, -95)
+	writeTranscript(".gemini/antigravity-cli/brain", "conv-old-mtime",
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:30:00Z","model":"ignored","input_tokens":9999}`+"\n",
+		oldMtime)
+
+	got, err := exportAntigravity(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil {
+		t.Fatal("got nil")
+	}
+
+	// Verify 182 days ending 2026-11-30.
+	if len(got.Daily) != calendarDays {
+		t.Fatalf("len(Daily) = %d, want %d", len(got.Daily), calendarDays)
+	}
+	if first, last := got.Daily[0][0], got.Daily[len(got.Daily)-1][0]; first != "2026-06-02" || last != "2026-11-30" {
+		t.Fatalf("Daily span = %v..%v, want 2026-06-02..2026-11-30", first, last)
+	}
+
+	// Today (2026-11-30):
+	// cliMain step 4 (in 200, out 50, cr 300) + step 5 (in 0, out 40, cr 10) = 600
+	// cliFork step 6 (in 30, out 20, cr 0) = 50
+	// appSub (in 400, out 100, cr 500) = 1000
+	// ideConv (in 10, out 5, cr 0) = 15
+	// Total today = 1665 (actual: 200+50+0+40+30+20+400+100+10+5 = 855, cache: 300+10+500 = 810, replies: 5)
+	if got.Today.Input != 640 || got.Today.Output != 215 || got.Today.CacheRead != 810 ||
+		got.Today.Actual != 855 || got.Today.Cache != 810 || got.Today.Total != 1665 || got.Today.Replies != 5 {
+		t.Fatalf("Today = %+v, want in=640 out=215 cr=810 actual=855 cache=810 total=1665 replies=5", got.Today)
+	}
+	// 2026-11-29 = 50+10+100 = 160; 2026-11-28 (from ledger) = 100+20+500 = 620.
+	// Last30 = 1665 + 160 + 620 = 2445; Prev30 = 0; Lifetime = 2445 + 1200 (2026-10-01) = 3645.
+	if got.Last30.Total != 2445 || got.Prev30.Total != 0 || got.Lifetime != 3645 {
+		t.Fatalf("Last30=%d Prev30=%d Lifetime=%d, want 2445, 0, 3645", got.Last30.Total, got.Prev30.Total, got.Lifetime)
+	}
+	if got.Peak != 1665 {
+		t.Fatalf("Peak = %d, want 1665", got.Peak)
+	}
+	// Consecutive days ending today: 11-28, 11-29, 11-30 => 3 days.
+	if got.Streak != 3 || got.BestStreak != 3 {
+		t.Fatalf("Streak=%d BestStreak=%d, want 3, 3", got.Streak, got.BestStreak)
+	}
+	// Top models in last 30 days: gemini-4-neon-xhigh (620+160+600=1380), gemini-4-hydrogen-high (1000), gemini-3.5-flash-lite (50), unknown (15)
+	if len(got.Models) != 4 || got.Models[0][0] != "gemini-4-neon-xhigh" || got.Models[0][1] != int64(1380) ||
+		got.Models[1][0] != "gemini-4-hydrogen-high" || got.Models[1][1] != int64(1000) {
+		t.Fatalf("Models = %+v", got.Models)
+	}
+
+	// Re-running after deleting transcripts keeps all counts via antigravity-daily.csv ledger.
+	os.RemoveAll(filepath.Join(e.home, ".gemini"))
+	gotAfterClean, err := exportAntigravity(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotAfterClean.Lifetime != 3645 || gotAfterClean.Last30.Total != 2445 || gotAfterClean.Today.Total != 1665 {
+		t.Fatalf("after cleanup: %+v", gotAfterClean)
+	}
+}
+
+func TestCheckAntigravityOutput(t *testing.T) {
+	now := othersNow(t)
+	runCheck := func(extraJSON string) (int, string) {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), "claude-usage.json")
+		body := `{"generated":"2026-11-30T15:00:00+08:00","last30":{"replies":1},"limits":[],"others":[]` + extraJSON + `}`
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdout
+		r, w, _ := os.Pipe()
+		os.Stdout = w
+		code := check(p, now)
+		w.Close()
+		os.Stdout = old
+		out, _ := io.ReadAll(r)
+		return code, string(out)
+	}
+
+	if code, out := runCheck(`,"antigravity":null`); code != 0 || strings.Contains(out, "Antigravity 用量") {
+		t.Fatalf("null: code=%d out=%q", code, out)
+	}
+	if code, out := runCheck(`,"antigravity":{"daily":[],"last30":{},"prev30":{},"today":{},"models":[]}`); code != 0 || !strings.Contains(out, "[OK] Antigravity 用量：還沒有紀錄") {
+		t.Fatalf("empty: code=%d out=%q", code, out)
+	}
+	if code, out := runCheck(`,"antigravity":{"daily":[["2026-11-30",20000]],"last30":{"actual":10000,"total":20000},"today":{"total":10000}}`); code != 0 ||
+		!strings.Contains(out, "[OK] Antigravity 用量：近 30 天 2 萬 token（實際 1 萬，今天 1 萬）") {
+		t.Fatalf("populated: code=%d out=%q", code, out)
+	}
+}

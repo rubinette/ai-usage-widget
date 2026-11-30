@@ -17,10 +17,11 @@ func check(path string, now time.Time) int {
 		Last30    struct {
 			Replies int64 `json:"replies"`
 		} `json:"last30"`
-		Limits    []limit        `json:"limits"`
-		Others    []otherPlan    `json:"others"`
-		Codex     *codexUsage    `json:"codex"`
-		Heartbeat map[string]any `json:"heartbeat"`
+		Limits      []limit           `json:"limits"`
+		Others      []otherPlan       `json:"others"`
+		Codex       *codexUsage       `json:"codex"`
+		Antigravity *antigravityUsage `json:"antigravity"`
+		Heartbeat   map[string]any    `json:"heartbeat"`
 	}
 	b, err := os.ReadFile(path)
 	if err == nil {
@@ -83,6 +84,14 @@ func check(path string, now time.Time) int {
 		last, _ := c.Daily[len(c.Daily)-1][0].(string)
 		day, _ := time.Parse(dateLayout, last)
 		fmt.Printf("[OK] Codex 用量：近 30 天 %s token（統計到 %s）\n", largeCount(total), day.Format("1/2"))
+	}
+	switch a := d.Antigravity; {
+	case a == nil:
+	case len(a.Daily) == 0:
+		fmt.Println("[OK] Antigravity 用量：還沒有紀錄")
+	default:
+		fmt.Printf("[OK] Antigravity 用量：近 30 天 %s token（實際 %s，今天 %s）\n",
+			largeCount(float64(a.Last30.Total)), largeCount(float64(a.Last30.Actual)), largeCount(float64(a.Today.Total)))
 	}
 	if hb := d.Heartbeat; len(hb) > 0 {
 		say := func(key, yes, no string) string {

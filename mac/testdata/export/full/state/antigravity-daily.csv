@@ -1,0 +1,2 @@
+date,model,app,input,output,cache_write,cache_read,replies
+2026-11-15,gemini-4-neon-xhigh,CLI,9000,400,0,18000,2
