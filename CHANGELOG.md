@@ -1,5 +1,12 @@
 # 更新紀錄
 
+## 2026.11.30.13
+
+- **新增「Codex 額度」與「Antigravity 額度」兩個獨立額度頁**：比照「Claude 額度」頁顯示 5 小時與每週額度圓環儀表、即時倒數到重置、大尺寸照目前速度重置前的推估百分比，並於未使用的視窗顯示「未使用」（取代空白時間）。
+- **三個額度頁共用 `limitsLayout`**：`ios/AI Token 用量.js` 將 `limitsPage` 抽為共用的 `limitsLayout`，`Claude 額度`（`limitsPage`）、`Codex 額度`（`codexLimitsPage`，標題帶入方案等級如 `Plus`）與 `Antigravity 額度`（`antigravityLimitsPage`，主區呈現用得最多的一組模型並於小／中／大三種尺寸下方同步列出其餘模型組額度）皆共用同一版面；新增 `windowHours()`（支援自訂小時／天數視窗的速度計算）、`limitResetShort()` 與 `poolSummaryRow()`；`nextRefresh()` 一併納入 `others` 裡的 Codex 與 Antigravity 重置時間，並於極窄小工具（`320×568`）微調圓環上限避免即時倒數溢出。
+- **Mac 匯出腳本與文件**：`mac/export.go` 的 `pages` 清單加入 `Codex 額度` 與 `Antigravity 額度`，自動匯出 8 份頁面腳本並更新 golden test；預覽器（`tools/preview/index.html`）預設頁數擴充為 9 頁；補齊 `docs/images/widgets/18-codex-limits-*.png` 與 `19-antigravity-limits-*.png` 6 張模擬圖並更新 `README.md` 與 `CLAUDE.md`。
+- **驗證**：`cd mac && go test -count=1 ./...`（含更新 golden fixture 與 `TestSkipPages` 9 頁預期腳本；`ai-usage.json` 與 `.csv` 零差異）、`bash mac/build.sh` 與 `bash mac/build.sh --check` 全數通過。`node --check --input-type=module < "ios/AI Token 用量.js"` 通過；Node 腳本比對重構前後 `HEAD` 在既有 7 頁 × 3 尺寸、尺規、鎖定畫面、主題、缺資料提示與 Siri 共 74 組情境零差異，另實測 11 組 `pickPage` 路由、自訂視窗天數／小時速度計算、Antigravity 多模型池與缺資料提示、`nextRefresh` 排程及設定頁 9 頁清單皆通過。無頭 Chrome 預覽 9 頁 × 3 尺寸（27 個小工具）在 `320x568`、`375x667`、`375x812`、`402x874`、`466x678`（固定時鐘）與 `320x568`、`402x874`（即時時鐘）、鎖定畫面 3 個小工具及多模型池壓力測試資料全數 `title=done`、`over=0`、`cap_warn=0`，並檢視 6 張新截圖確認字體與版面完整無裁切。
+
 ## 2026.11.30.12
 
 - **新增「Antigravity 費用」頁**：比照「Claude 費用」頁，依本機 `agy` CLI 對話逐字稿與 `antigravity-daily.csv` 帳本估算近 30 天、每日、各模型（扣除 `-xhigh`、`-high`、`-tiered` 等推論等級後綴後比對）與各月份的等值 API 費用，並與設定頁切換的 Google AI Pro $20／AI Ultra $250 月費比較倍數（預設 $20；Codex 因 `account/usage/read` 僅提供每日總 token 而維持只顯示用量與額度）。

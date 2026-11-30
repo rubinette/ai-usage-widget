@@ -3,7 +3,7 @@
 // icon-color: deep-brown; icon-glyph: chart-bar;
 // AI 用量小工具（支援 Claude Code、Codex、Antigravity CLI）。資料來自 Mac 上 ~/.ai-usage-widget/ai-usage-widget export
 // 寫到 iCloud Drive 的 ai-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」（各家）或「AI Token 用量・<頁名>」（Claude、Claude 額度、Claude 費用、Codex、Antigravity、Antigravity 費用）。
+// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」（各家）或「AI Token 用量・<頁名>」（Claude、Claude 額度、Claude 費用、Codex、Codex 額度、Antigravity、Antigravity 額度、Antigravity 費用）。
 
 const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "ai-usage.json");
@@ -26,7 +26,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.12";
+const VERSION = "2026.11.30.13";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -378,6 +378,32 @@ function resetText(x, short) {
   const wd = "日一二三四五六"[t.getDay()];
   return short ? "週" + wd + "重置" : "週" + wd + " " + shortTime(x.resets).split(" ")[1] + " 重置";
 }
+function windowHours(label) {
+  if (label === "5 小時") return 5;
+  if (label === "每週") return 168;
+  let m = /^(\d+(?:\.\d+)?)\s*小時$/.exec(label);
+  if (m) return Number(m[1]);
+  m = /^(\d+(?:\.\d+)?)\s*天$/.exec(label);
+  return m ? Number(m[1]) * 24 : null;
+}
+function limitResetShort(x) {
+  if (!x.resets && !x.percent) return "未使用";
+  return resetText(x, true) || (x.at ? shortTime(x.at) : "–");
+}
+function poolSummaryRow(w, pool, size) {
+  const r = w.addStack();
+  r.centerAlignContent();
+  label(r, pool.models || pool.name, size, C.dim, "bold");
+  (pool.limits || []).slice(0, 2).forEach((x, i) => {
+    const p = limitPct(x);
+    label(r, (i ? "｜" : "・") + x.label + " ", size, C.dim);
+    label(r, p + "%", size, limitColor(p), "bold");
+  });
+  r.addSpacer();
+  const active = (pool.limits || []).find(x => x.resets);
+  if (active) label(r, poolReset(active), size - 1, C.dim);
+  else if ((pool.limits || []).length) label(r, "未使用", size - 1, C.dim);
+}
 function mainLimits(d) { return (d.limits || []).filter(x => !x.label.startsWith("每週 ")); }
 function limitRow(w, x, width) {
   const p = limitPct(x);
@@ -521,41 +547,64 @@ function antigravityPage(w, d, family) {
 
 // At the current pace, how full the window will be when it resets (null when too early to tell).
 function pace(x, windowHours) {
-  if (!x.resets) return null;
+  if (!windowHours || !x.resets) return null;
   const left = (new Date(x.resets) - Date.now()) / 3600000, used = windowHours - left;
   if (left <= 0 || used < 0.25) return null;
   return Math.min(999, Math.round(limitPct(x) / used * windowHours));
 }
 
-function limitsPage(w, d, family) {
-  if (!("limits" in d)) return oldData(w, "Claude 額度", d);
-  const list = d.limits || [];
-  if (!list.length) return oldData(w, "Claude 額度", d, "這次沒讀到額度");
-  const main = mainLimits(d);
+function limitsLayout(w, d, family, u) {
+  const cw = contentWidth(family), main = u.main || [], extra = u.extra || [], otherPools = u.otherPools || [];
   if (family === "small") {
-    header(w, d, "Claude 額度");
-    w.addSpacer(6);
+    header(w, d, u.smallTitle, u.color);
+    let rs;
+    if (u.poolName) {
+      w.addSpacer(2);
+      label(w, u.poolName, 9, u.color, "bold");
+      w.addSpacer(2);
+      rs = Math.min(56, Math.floor((cw - 6) / 2) - 6);
+    } else {
+      w.addSpacer(6);
+      rs = Math.min(64, Math.floor((cw - 6) / 2));
+    }
     const r = w.addStack();
-    const rs = Math.min(64, Math.floor((contentWidth(family) - 6) / 2));
     main.slice(0, 2).forEach((x, i) => {
       if (i) r.addSpacer();
       const s = r.addStack();
       s.layoutVertically();
       s.centerAlignContent();
       addImg(s, ring(rs, limitPct(x), limitColor(limitPct(x))), rs, rs);
-      s.addSpacer(3);
-      label(s, x.label, 10, C.text, "bold");
+      s.addSpacer(u.poolName ? 2 : 3);
+      label(s, x.label, u.poolName ? 9 : 10, C.text, "bold");
     });
     w.addSpacer();
-    if (main[0]) label(w, main[0].label + "：" + resetText(main[0], true), 9, C.dim);
-    if (main[1]) label(w, main[1].label + "：" + resetText(main[1], true), 9, C.dim);
+    if (otherPools.length) {
+      const lead = main.find(x => x.resets) || main[0];
+      if (lead) label(w, lead.label + "：" + limitResetShort(lead), 9, C.dim);
+      const shortLbl = l => l === "5 小時" ? "5h" : l === "每週" ? "週" : l;
+      const parts = (otherPools[0].limits || []).slice(0, 2).map(x => shortLbl(x.label) + " " + limitPct(x) + "%");
+      const more = otherPools.length > 1 ? " +" + (otherPools.length - 1) : "";
+      if (parts.length) label(w, (otherPools[0].models || otherPools[0].name) + "：" + parts.join("・") + more, 9, C.dim);
+    } else {
+      if (main[0]) label(w, main[0].label + "：" + limitResetShort(main[0]), 9, C.dim);
+      if (main[1]) label(w, main[1].label + "：" + limitResetShort(main[1]), 9, C.dim);
+    }
     return;
   }
-  const cw = contentWidth(family);
-  header(w, d, "Claude 方案額度");
-  w.addSpacer(family === "large" ? 10 : 6);
-  const size = family === "large" ? 76 : 62;
+  header(w, d, u.title, u.color);
   const half = Math.floor((cw - 8) / 2);
+  let size;
+  if (BIG) {
+    if (u.poolName) {
+      w.addSpacer(6);
+      label(w, u.poolName, 12, u.color, "bold");
+      w.addSpacer(4);
+    } else w.addSpacer(10);
+    size = Math.min(otherPools.length ? 70 : 76, half - 58);
+  } else {
+    w.addSpacer(6);
+    size = Math.min(62, half - 70);
+  }
   const r = w.addStack();
   r.spacing = 8;
   main.slice(0, 2).forEach(x => {
@@ -569,32 +618,87 @@ function limitsPage(w, d, family) {
     t.layoutVertically();
     label(t, x.label, S(12, 15), C.text, "bold");
     t.addSpacer(S(2, 4));
-    const rs = resetText(x, true);
-    // Large: just the time left (「1 小時 49 分」) so it fits beside the ring; medium keeps 「還有 …」.
-    const left = rs.endsWith("後重置") ? rs.replace("後重置", "") : rs;
     if (canTick(x)) {
       const lr = t.addStack();
       lr.centerAlignContent();
       if (!BIG) label(lr, "還有 ", S(10, 12), limitColor(p), "bold");
       liveDate(lr, new Date(x.resets), "timer", S(10, 13), limitColor(p), S(10, 13) * 3.8, "bold");
-    } else label(t, BIG || !rs.endsWith("後重置") ? left : "還有 " + left, S(10, 12), limitColor(p), "bold");
+    } else if (!x.resets && !x.percent) {
+      label(t, "未使用", S(10, 12), C.dim);
+    } else {
+      const rs = resetText(x, true);
+      // Large: just the time left (「1 小時 49 分」) so it fits beside the ring; medium keeps 「還有 …」.
+      const left = rs.endsWith("後重置") ? rs.replace("後重置", "") : rs;
+      if (left) label(t, BIG || !rs.endsWith("後重置") ? left : "還有 " + left, S(10, 12), limitColor(p), "bold");
+    }
     if (x.resets) {
       label(t, fmtDate(x.resets, new Date(x.resets) - Date.now() < 86400000 ? "HH:mm" : "M/d HH:mm") + " 重置", S(9, 11), C.dim);
-    } else if (x.at) label(t, shortTime(x.at), S(9, 11), C.dim);
+    } else if (x.percent && x.at) label(t, shortTime(x.at), S(9, 11), C.dim);
   });
-  const extra = list.filter(x => x.label.startsWith("每週 "));
-  w.addSpacer(family === "large" ? 18 : 6);
   if (family === "medium") {
+    w.addSpacer(6);
+    if (otherPools.length) poolSummaryRow(w, otherPools[0], 10);
     w.addSpacer();
     return;
   }
-  const paces = main.slice(0, 2).map(x => [x, pace(x, x.label === "5 小時" ? 5 : 168)]).filter(([, p]) => p !== null);
+  w.addSpacer(otherPools.length ? 12 : 18);
+  const paces = main.slice(0, 2).map(x => [x, pace(x, windowHours(x.label))]).filter(([, p]) => p !== null);
   if (paces.length) {
     tiles(w, paces.map(([x, p]) => [x.label + "照這速度", "約 " + p + "%", p >= 100 ? "會在重置前用完" : "重置時會用到", limitColor(p)]), cw, 20);
-    w.addSpacer(16);
+    w.addSpacer(otherPools.length ? 12 : 16);
   }
   extra.forEach(x => { limitRow(w, x, cw); });
+  if (otherPools.length) {
+    if (extra.length) w.addSpacer(8);
+    if (otherPools.length === 1 && !extra.length) {
+      const op = otherPools[0];
+      label(w, op.models || op.name, 12, C.text, "bold");
+      (op.limits || []).slice(0, 2).forEach(x => { w.addSpacer(4); poolRow(w, x, cw); });
+    } else {
+      otherPools.slice(0, 3).forEach((op, i) => { if (i) w.addSpacer(5); poolSummaryRow(w, op, 11); });
+    }
+  }
   w.addSpacer();
+}
+
+function limitsPage(w, d, family) {
+  if (!("limits" in d)) return oldData(w, "Claude 額度", d);
+  const list = d.limits || [];
+  if (!list.length) return oldData(w, "Claude 額度", d, "這次沒讀到額度");
+  limitsLayout(w, d, family, {
+    smallTitle: "Claude 額度", title: "Claude 方案額度", color: C.actual,
+    main: mainLimits(d), extra: list.filter(x => x.label.startsWith("每週 ")),
+  });
+}
+
+function codexLimitsPage(w, d, family) {
+  if (!Array.isArray(d.others)) return oldData(w, "Codex 額度", d);
+  const gpt = d.others.find(o => o.name === "ChatGPT"), color = new Color(CODEX);
+  if (!gpt) return notice(w, d, "Codex 額度", color, "沒找到 Codex", "這台 Mac 沒找到 Codex CLI。裝好並登入後，下一次匯出就會出現。");
+  const list = gpt.limits || [];
+  if (!list.length) return notice(w, d, "Codex 額度", color, "這次沒讀到 Codex 額度", "這台 Mac 找到了 Codex，但查詢失敗。通常是沒登入：請在終端機執行 codex 登入一次。");
+  const plan = gpt.plan ? gpt.plan.charAt(0).toUpperCase() + gpt.plan.slice(1) : "";
+  limitsLayout(w, d, family, {
+    smallTitle: "Codex 額度", title: plan ? "Codex 方案額度・" + plan : "Codex 方案額度", color,
+    main: list.slice(0, 2), extra: list.slice(2),
+  });
+}
+
+function antigravityLimitsPage(w, d, family) {
+  if (!Array.isArray(d.others)) return oldData(w, "Antigravity 額度", d);
+  const all = d.others.filter(o => o.name === "Antigravity"), color = new Color(ANTIGRAVITY);
+  if (!all.length) return notice(w, d, "Antigravity 額度", color, "沒找到 Antigravity", "這台 Mac 沒找到 agy CLI。安裝並登入後，下一次匯出就會出現。");
+  const pools = all.filter(o => (o.limits || []).length);
+  if (!pools.length) return notice(w, d, "Antigravity 額度", color, "這次沒讀到 Antigravity 額度", "這台 Mac 找到了 agy，但查詢失敗。通常是沒登入：請在終端機執行 agy 登入一次。");
+  const top = pool => Math.max(-1, ...pool.limits.map(limitPct));
+  const primary = pools.reduce((a, b) => !a || top(b) > top(a) ? b : a, null);
+  const otherPools = pools.filter(p => p !== primary);
+  limitsLayout(w, d, family, {
+    smallTitle: "Antigravity 額度",
+    title: primary.models && family === "medium" ? "Antigravity 額度・" + primary.models : "Antigravity 方案額度",
+    color, poolName: primary.models || null,
+    main: primary.limits.slice(0, 2), extra: primary.limits.slice(2), otherPools,
+  });
 }
 
 // ---- 各家：every plan's limits at a glance ----
@@ -1078,7 +1182,7 @@ async function settingsPage(data) {
 
 // ---------- 主程式 ----------
 const PAGES = [["各家", othersPage], ["Claude", usagePage], ["Claude 額度", limitsPage], ["Claude 費用", costPage], ["Codex", codexPage],
-  ["Antigravity", antigravityPage], ["Antigravity 費用", antigravityCostPage]];
+  ["Codex 額度", codexLimitsPage], ["Antigravity", antigravityPage], ["Antigravity 額度", antigravityLimitsPage], ["Antigravity 費用", antigravityCostPage]];
 // Page copies made by the Mac are named "AI Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
 const MAIN_SCRIPT = "AI Token 用量";
@@ -1092,12 +1196,16 @@ function pageFromName() {
 function pickPage(param) {
   const p = String(param || "").replace(/\s+/g, "").toLowerCase();
   if (p.includes("尺規") || p.includes("ruler")) return rulerPage;
-  if ((p.includes("antigravity") || p.includes("agy")) && (p.includes("費用") || p.includes("cost"))) return antigravityCostPage;
-  if (p.includes("費用") || p.includes("cost")) return costPage;
-  if (p.includes("antigravity") || p.includes("agy")) return antigravityPage;
-  if (p.includes("codex")) return codexPage;
+  const isAgy = p.includes("antigravity") || p.includes("agy"), isCodex = p.includes("codex"),
+    isLimit = p.includes("額度") || p.includes("limit"), isCost = p.includes("費用") || p.includes("cost");
+  if (isAgy && isCost) return antigravityCostPage;
+  if (isCost) return costPage;
+  if (isAgy && isLimit) return antigravityLimitsPage;
+  if (isCodex && isLimit) return codexLimitsPage;
+  if (isAgy) return antigravityPage;
+  if (isCodex) return codexPage;
   if (["各家", "chatgpt", "gemini"].some(k => p.includes(k))) return othersPage;
-  if (p.includes("額度") || p.includes("limit")) return limitsPage;
+  if (isLimit) return limitsPage;
   if (["claude", "用量", "usage"].some(k => p.includes(k))) return usagePage;
   return othersPage;
 }
@@ -1138,7 +1246,7 @@ async function loadData() {
 function nextRefresh(data) {
   const stale = data && data.generated && Date.now() - new Date(data.generated).getTime() > 10 * 60 * 1000;
   let t = Date.now() + (stale ? 2 : 5) * 60 * 1000;
-  ((data && data.limits) || []).forEach(x => {
+  ((data && data.limits) || []).concat(...((data && data.others) || []).map(o => o.limits || [])).forEach(x => {
     const r = x.resets ? new Date(x.resets).getTime() + 30000 : 0;
     if (r > Date.now() && r < t) t = r;
   });
