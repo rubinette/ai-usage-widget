@@ -1,5 +1,21 @@
 # 更新紀錄
 
+## 2026.11.30.2
+
+- **新頁「Codex」**：Codex 每天用了多少 token。近 30 天與前 30 天比較、累計、連續天數、單日最高、每日長條圖，大尺寸另有半年熱力圖。
+  Script 選「Claude Token 用量・Codex」，或在 Parameter 填「Codex」（原本填 codex 會開「各家」頁，現在開這一頁）。
+- 數字來自 OpenAI 對整個帳號的每日統計（`codex app-server` 的 `account/usage/read`，跟讀額度同一次呼叫），包含別台裝置與雲端的 Codex。
+  統計大約晚一到兩天、日期以 UTC 劃分，所以這頁沒有「今天」，會寫統計到哪一天。寫進 `claude-usage.json` 的新欄位 `codex`。
+  每日資料最晚算到「UTC 的前天」：暫時沒用 Codex 的日子照實顯示 0，「近 30 天」不會因為沒用而往前挪。
+- 不讀本機 `~/.codex/sessions`：結束的對話是 zstd 壓縮檔、只有這台 Mac 的用量（11/10 本機 1,470 萬 token，OpenAI 統計 8,480 萬），
+  而且 Codex Desktop 會把 Claude Code 的對話匯入成同樣格式的檔案，照算會重複。
+- `doctor.sh` 多一行「Codex 用量」。
+- 更新：手機用一鍵更新；Mac 端 `git pull` 後重跑 `bash install.sh`（加上你原本用的選項）。
+- 驗證：Go 單元測試涵蓋每日資料的補零與結尾日期（含 UTC 換日）、空的與缺欄位的回覆、錯誤回覆，以及同一次 app-server 連線裡額度或用量其中一個失敗時另一個照樣保留；
+  故意改壞結尾日期規則，對應的測試會失敗。golden test 的 `full` 案例替身多回用量，新增的只有 `codex` 欄位與「Codex」頁面腳本。
+  這台 Mac 由 launchd 實跑：exit 0，`codex` 有 182 天、統計到 11/28，跟直接向 app-server 查到的 163 天逐日相同；doctor 印出「近 30 天 3.0 億 token」，exit 0。
+  多讀用量幾乎不加時間（只讀額度中位數 0.74 秒，加上用量 0.77 秒，各跑五次）。預覽器在 402×874 與 466×678 上三種尺寸、各種資料狀態都沒有紅框；其他頁面與改版前逐像素相同。
+
 ## 2026.11.30.1
 
 - **新頁「各家」**：並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的 5 小時與每週額度和重置時間。
