@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -37,37 +38,65 @@ const cliTimeout = 30 * time.Second
 // through agy. A tool whose CLI is not on this Mac is left out; one whose CLI fails gets an entry with no limits, so
 // the widget can say it could not read them. The usage is nil when there is no Codex or it could not be read.
 func otherPlans(e env) ([]otherPlan, *codexUsage) {
+	codex := findCLI(e.home, "codex")
+	agy := findCLI(e.home, "agy")
+
+	var (
+		wg                     sync.WaitGroup
+		chatGPT                otherPlan
+		codexLimitErr, agyErr  error
+		codexUsageErr          error
+		usage                  *codexUsage
+		agyPlans               []otherPlan
+	)
+	if codex != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			limitsReply, usageReply, noReply := codexSession(codex, e.home)
+			codexLimitErr = noReply
+			if limitsReply != nil {
+				chatGPT, codexLimitErr = parseCodexLimits(limitsReply, e.now)
+			}
+			if codexLimitErr != nil {
+				chatGPT = otherPlan{Name: "ChatGPT", Limits: []limit{}}
+			}
+			codexUsageErr = noReply
+			if usageReply != nil {
+				usage, codexUsageErr = parseCodexUsage(usageReply, e.now)
+			}
+		}()
+	}
+	if agy != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			agyPlans, agyErr = agyLimits(agy, e.home, e.now)
+			if agyErr != nil {
+				agyPlans = []otherPlan{{Name: "Antigravity", Limits: []limit{}}}
+			}
+		}()
+	}
+	wg.Wait()
+
 	plans := []otherPlan{}
-	var usage *codexUsage
 	failed := func(what, cli string, err error) {
 		fmt.Fprintf(os.Stderr, "other_plans: %s (%s): %v\n", what, cli, err)
 	}
-	if codex := findCLI(e.home, "codex"); codex != "" {
-		limitsReply, usageReply, noReply := codexSession(codex, e.home)
-		chatGPT, err := otherPlan{}, noReply
-		if limitsReply != nil {
-			chatGPT, err = parseCodexLimits(limitsReply, e.now)
-		}
-		if err != nil {
-			failed("ChatGPT", codex, err)
-			chatGPT = otherPlan{Name: "ChatGPT", Limits: []limit{}}
+	if codex != "" {
+		if codexLimitErr != nil {
+			failed("ChatGPT", codex, codexLimitErr)
 		}
 		plans = append(plans, chatGPT)
-		err = noReply
-		if usageReply != nil {
-			usage, err = parseCodexUsage(usageReply, e.now)
-		}
-		if err != nil {
-			failed("Codex usage", codex, err)
+		if codexUsageErr != nil {
+			failed("Codex usage", codex, codexUsageErr)
 		}
 	}
-	if agy := findCLI(e.home, "agy"); agy != "" {
-		got, err := agyLimits(agy, e.home, e.now)
-		if err != nil {
-			failed("Antigravity", agy, err)
-			got = []otherPlan{{Name: "Antigravity", Limits: []limit{}}}
+	if agy != "" {
+		if agyErr != nil {
+			failed("Antigravity", agy, agyErr)
 		}
-		plans = append(plans, got...)
+		plans = append(plans, agyPlans...)
 	}
 	return plans, usage
 }

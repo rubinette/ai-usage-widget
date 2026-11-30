@@ -335,17 +335,30 @@ func normalizeGeminiModel(model string) string {
 	}
 }
 
-func lookupAgyPrice(model string, gp, cp prices) (norm string, pr price, ok bool) {
-	if pr, ok := gp.base[model]; ok {
+func lookupAgyPrice(model string, promptTokens int64, gp, cp prices) (norm string, pr price, ok bool) {
+	resolve := func(id string, p prices) (price, bool) {
+		base, ok := p.base[id]
+		if !ok {
+			return price{}, false
+		}
+		if long, ok := p.long[id]; ok && p.longAt > 0 && promptTokens > p.longAt {
+			return long, true
+		}
+		return base, true
+	}
+	if pr, ok := resolve(model, gp); ok {
 		return model, pr, true
 	}
 	norm = normalizeGeminiModel(model)
-	if pr, ok := gp.base[norm]; ok {
+	if pr, ok := resolve(norm, gp); ok {
 		return norm, pr, true
 	}
 	if strings.HasPrefix(model, "claude-") {
-		if pr, ok := cp.base[model]; ok {
+		if pr, ok := resolve(model, cp); ok {
 			return model, pr, true
+		}
+		if pr, ok := resolve(norm, cp); ok {
+			return norm, pr, true
 		}
 	}
 	return norm, price{}, false

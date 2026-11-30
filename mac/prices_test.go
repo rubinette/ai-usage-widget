@@ -272,3 +272,33 @@ func TestNormalizeGeminiModel(t *testing.T) {
 		}
 	}
 }
+
+func TestLookupAgyPrice(t *testing.T) {
+	gp := prices{
+		base:   map[string]price{"gemini-3.1-pro-preview": {2, 2, 2, 0.2, 12}},
+		long:   map[string]price{"gemini-3.1-pro-preview": {4, 4, 4, 0.4, 18}},
+		longAt: 200000,
+	}
+	cp := prices{
+		base:   map[string]price{"claude-sonnet-4-6": {3, 3.75, 6, 0.3, 15}},
+		long:   map[string]price{"claude-haiku-5-5": {0.2, 0.25, 0.4, 0.02, 1}},
+		longAt: 100000,
+	}
+	cp.base["claude-haiku-5-5"] = price{0.1, 0.125, 0.2, 0.01, 0.5}
+
+	if norm, pr, ok := lookupAgyPrice("gemini-3.1-pro-preview-xhigh", 150000, gp, cp); !ok || norm != "gemini-3.1-pro-preview" || pr[0] != 2 {
+		t.Fatalf("short gemini = (%q, %v, %v)", norm, pr, ok)
+	}
+	if norm, pr, ok := lookupAgyPrice("gemini-3.1-pro-preview-xhigh", 250000, gp, cp); !ok || norm != "gemini-3.1-pro-preview" || pr[0] != 4 {
+		t.Fatalf("long gemini = (%q, %v, %v)", norm, pr, ok)
+	}
+	if norm, pr, ok := lookupAgyPrice("claude-sonnet-4-6-high", 50000, gp, cp); !ok || norm != "claude-sonnet-4-6" || pr[0] != 3 {
+		t.Fatalf("tiered claude = (%q, %v, %v)", norm, pr, ok)
+	}
+	if norm, pr, ok := lookupAgyPrice("claude-haiku-5-5-high", 150000, gp, cp); !ok || norm != "claude-haiku-5-5" || pr[0] != 0.2 {
+		t.Fatalf("long tiered claude = (%q, %v, %v)", norm, pr, ok)
+	}
+	if _, _, ok := lookupAgyPrice("unknown-model", 1000, gp, cp); ok {
+		t.Fatal("expected unknown model to return ok=false")
+	}
+}

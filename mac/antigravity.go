@@ -56,6 +56,12 @@ type agyReplyKey struct {
 	in, out, cache   int64
 }
 
+type agyRowCost struct {
+	tokens            int64
+	norm              string
+	cost, costNoCache float64
+}
+
 // exportAntigravity scans local Antigravity CLI transcripts and merges them with antigravity-daily.csv.
 // It returns nil when neither the agy CLI, the CLI brain directory, nor the ledger exists.
 func exportAntigravity(e env, claudePrices prices) (*antigravityUsage, error) {
@@ -82,6 +88,7 @@ func exportAntigravity(e env, claudePrices prices) (*antigravityUsage, error) {
 
 	var rows ordered[rowKey, counts]
 	seen := map[agyReplyKey]bool{}
+	rowCosts := map[rowKey]*agyRowCost{}
 
 	for _, cid := range entries(root) {
 		if !isDir(root, cid) {
@@ -92,7 +99,7 @@ func exportAntigravity(e env, claudePrices prices) (*antigravityUsage, error) {
 		if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(since) {
 			continue
 		}
-		if err := scanAgyTranscript(p, since, seen, &rows); err != nil {
+		if err := scanAgyTranscript(p, since, seen, &rows, gp, claudePrices, rowCosts); err != nil {
 			return nil, err
 		}
 	}
@@ -105,10 +112,10 @@ func exportAntigravity(e env, claudePrices prices) (*antigravityUsage, error) {
 			return nil, err
 		}
 	}
-	return summarizeAntigravity(e.now, &rows, gp, claudePrices), nil
+	return summarizeAntigravity(e.now, &rows, rowCosts, gp, claudePrices), nil
 }
 
-func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, rows *ordered[rowKey, counts]) error {
+func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, rows *ordered[rowKey, counts], gp, cp prices, rowCosts map[rowKey]*agyRowCost) error {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -133,11 +140,24 @@ func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, 
 						key := agyReplyKey{rec.StepIndex, rec.CreatedAt, model, in, out, cr}
 						if !seen[key] {
 							seen[key] = true
-							row := rows.at(rowKey{t.Format(dateLayout), model, "CLI"})
+							k := rowKey{t.Format(dateLayout), model, "CLI"}
+							row := rows.at(k)
 							row[0] += in
 							row[1] += out
 							row[3] += cr
 							row[4]++
+							if norm, pr, ok := lookupAgyPrice(model, in+cr, gp, cp); ok {
+								c := (float64(in)*pr[0] + float64(out)*pr[4] + float64(cr)*pr[3]) / 1e6
+								cn := (float64(in+cr)*pr[0] + float64(out)*pr[4]) / 1e6
+								sc := rowCosts[k]
+								if sc == nil {
+									sc = &agyRowCost{norm: norm}
+									rowCosts[k] = sc
+								}
+								sc.tokens += in + out + cr
+								sc.cost += c
+								sc.costNoCache += cn
+							}
 						}
 					}
 				}
@@ -152,7 +172,7 @@ func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, 
 	}
 }
 
-func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts], gp, claudePrices prices) *antigravityUsage {
+func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts], rowCosts map[rowKey]*agyRowCost, gp, claudePrices prices) *antigravityUsage {
 	d := func(n int) string { return dayAgo(now, n) }
 
 	perDay := map[string]int64{}
@@ -181,9 +201,18 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts], gp, clau
 		if k.day >= min30 && k.day <= max0 {
 			*byModel.at(k.model) += tok
 		}
-		if norm, pr, ok := lookupAgyPrice(k.model, gp, claudePrices); ok {
-			c := (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*pr[1] + float64(r[3])*pr[3]) / 1e6
-			cn := (float64(r[0]+r[2]+r[3])*pr[0] + float64(r[1])*pr[4]) / 1e6
+		var norm string
+		var c, cn float64
+		var priced bool
+		if sc := rowCosts[k]; sc != nil && sc.tokens == tok {
+			norm, c, cn, priced = sc.norm, sc.cost, sc.costNoCache, true
+		} else if n, pr, ok := lookupAgyPrice(k.model, 0, gp, claudePrices); ok {
+			norm = n
+			c = (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*pr[1] + float64(r[3])*pr[3]) / 1e6
+			cn = (float64(r[0]+r[2]+r[3])*pr[0] + float64(r[1])*pr[4]) / 1e6
+			priced = true
+		}
+		if priced {
 			ym := k.day[:min(7, len(k.day))]
 			m := months[ym]
 			if m == nil {

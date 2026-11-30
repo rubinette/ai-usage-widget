@@ -1,0 +1,155 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRunStatusModesAndEdgeCases(t *testing.T) {
+	now := othersNow(t) // 2026-11-30 15:04:05 +08:00
+	dir := t.TempDir()
+
+	// Fresh multi-provider fixture:
+	// - Claude 5h: 70% used, resets in 1h (<4h left => 4h used of 5h => pace = 70/4*5 = 88%, no warning; let's make 5h 60% with 3h left (2h used) => pace 150% -> warning!)
+	// - Claude weekly: 90% used, reset already passed -> effective 0%, "已重置"
+	// - ChatGPT plus: 20% / 40%
+	// - Antigravity Gemini: empty limits -> "這次沒讀到額度"
+	freshPath := filepath.Join(dir, "fresh.json")
+	fresh := `{
+		"generated": "2026-11-30T15:00:05+08:00",
+		"range": ["2026-11-01", "2026-11-30"],
+		"last30": {"total": 25000000, "actual": 1200000},
+		"today": {"total": 500000},
+		"lifetime": 80000000,
+		"streak": 7,
+		"cost_usd": 120,
+		"cost_nocache_usd": 400,
+		"limits": [
+			{"label": "5 小時", "percent": 60, "resets": "2026-11-30T18:04+08:00"},
+			{"label": "每週", "percent": 90, "resets": "2026-11-30T14:00+08:00"},
+			{"label": "每週 Fable", "percent": 15, "resets": "2026-12-03T18:00+08:00"}
+		],
+		"others": [
+			{"name": "ChatGPT", "models": null, "plan": "plus", "limits": [
+				{"label": "5 小時", "percent": 20, "resets": "2026-11-30T17:04+08:00"},
+				{"label": "每週", "percent": 40, "resets": "2026-12-04T15:00+08:00"}
+			]},
+			{"name": "Antigravity", "models": "Gemini", "plan": null, "limits": []}
+		],
+		"codex": null,
+		"antigravity": null
+	}`
+	if err := os.WriteFile(freshPath, []byte(fresh), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errBuf bytes.Buffer
+	code := runStatusTo([]string{freshPath}, now, &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("status exit=%d, stderr=%s", code, errBuf.String())
+	}
+	got := out.String()
+	for _, want := range []string{
+		"AI 用量狀態  4 分鐘前（11/30 15:00）",
+		"Claude",
+		"60% ██████░░░░  還有 3h 0m（18:04）  ⚠ 照這速度約 150%",
+		"0% ░░░░░░░░░░  已重置",
+		"每週 Fable",
+		"ChatGPT Plus",
+		"Antigravity・Gemini",
+		"這次沒讀到額度",
+		"估價 $120（省 $280）",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("default output missing %q\nfull output:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Codex") || strings.Contains(got, "Antigravity ") {
+		t.Errorf("unexpected usage row when codex/antigravity are nil:\n%s", got)
+	}
+
+	// Compact mode.
+	out.Reset()
+	errBuf.Reset()
+	code = runStatusTo([]string{"--compact", freshPath}, now, &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("compact exit=%d, stderr=%s", code, errBuf.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "Claude 60%/0% · ChatGPT 20%/40%" {
+		t.Errorf("compact = %q, want %q", got, "Claude 60%/0% · ChatGPT 20%/40%")
+	}
+
+	// JSON mode.
+	out.Reset()
+	errBuf.Reset()
+	code = runStatusTo([]string{"--json", freshPath}, now, &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("json exit=%d, stderr=%s", code, errBuf.String())
+	}
+	var rep statusJSONReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("invalid json: %v\n%s", err, out.String())
+	}
+	if rep.AgeMinutes != 4 || rep.Stale || len(rep.Pools) != 3 || len(rep.Usage) != 1 {
+		t.Fatalf("unexpected json summary: %+v", rep)
+	}
+	if rep.Pools[0].Limits[0].PacePercent == nil || *rep.Pools[0].Limits[0].PacePercent != 150 {
+		t.Fatalf("expected Claude 5h pace 150, got %+v", rep.Pools[0].Limits[0])
+	}
+	if rep.Pools[0].Limits[1].EffectivePercent != 0 || rep.Pools[0].Limits[1].ResetText != "已重置" {
+		t.Fatalf("expected expired weekly reset to 0%%/已重置, got %+v", rep.Pools[0].Limits[1])
+	}
+
+	// Stale data (> 90 min).
+	stalePath := filepath.Join(dir, "stale.json")
+	stale := strings.Replace(fresh, "2026-11-30T15:00:05+08:00", "2026-11-30T13:00:05+08:00", 1)
+	if err := os.WriteFile(stalePath, []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := runStatusTo([]string{"--compact", stalePath}, now, &out, &errBuf); code != 0 || !strings.HasPrefix(out.String(), "[舊] ") {
+		t.Fatalf("stale compact code=%d out=%q", code, out.String())
+	}
+	out.Reset()
+	if code := runStatusTo([]string{stalePath}, now, &out, &errBuf); code != 0 || !strings.Contains(out.String(), "⚠ 資料已超過 90 分鐘未更新") {
+		t.Fatalf("stale full code=%d out=%q", code, out.String())
+	}
+
+	// Error cases.
+	out.Reset()
+	errBuf.Reset()
+	if code := runStatusTo([]string{"--bogus"}, now, &out, &errBuf); code != 2 {
+		t.Errorf("unknown flag exit=%d, want 2", code)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := runStatusTo([]string{"--compact", "--json", freshPath}, now, &out, &errBuf); code != 2 {
+		t.Errorf("conflicting flags exit=%d, want 2", code)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := runStatusTo([]string{filepath.Join(dir, "missing.json")}, now, &out, &errBuf); code != 1 {
+		t.Errorf("missing file exit=%d, want 1", code)
+	}
+}
+
+func TestRunStatusOnSampleFixture(t *testing.T) {
+	sample := filepath.Join("..", "tools", "preview", "sample.json")
+	now, _ := time.Parse(time.RFC3339, "2026-11-27T01:25:00+08:00")
+	var out, errBuf bytes.Buffer
+	code := runStatusTo([]string{sample}, now, &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("sample status exit=%d stderr=%s", code, errBuf.String())
+	}
+	got := out.String()
+	for _, want := range []string{"Claude", "ChatGPT Plus", "Antigravity・Gemini", "Antigravity・Claude/GPT", "Codex", "Antigravity", "未使用"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("sample output missing %q\n%s", want, got)
+		}
+	}
+}

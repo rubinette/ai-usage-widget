@@ -12,7 +12,7 @@ const path = fm.joinPath(fm.documentsDirectory(), "ai-usage.json");
 // Large widgets use bigger type and more room; small ones have the least (both set in build()).
 let BIG = false, SMALL = false;
 const S = (small, big) => BIG ? big : small;
-const C = {
+const BASE_COLORS = {
   bg: Color.dynamic(new Color("#faf9f5"), new Color("#1f1e1d")),
   card: Color.dynamic(new Color("#f0ede4"), new Color("#2b2a27")),
   text: Color.dynamic(new Color("#1f1e1d"), new Color("#f5f4ef")),
@@ -24,9 +24,10 @@ const C = {
   warn: new Color("#e0a050"),
   bad: new Color("#d0554a"),
 };
+const C = Object.assign({}, BASE_COLORS);
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.13";
+const VERSION = "2026.11.30.14";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -52,6 +53,7 @@ const MEMO = readJSON(STATE_PATH);    // what has already been notified / create
 
 // Themes change the palette and the widget background; the transparent style shows the wallpaper.
 function applyTheme(w) {  // returns true when it set a gradient background
+  Object.assign(C, BASE_COLORS);
   if (SETTINGS.theme === "night") {
     Object.assign(C, { bg: new Color("#141a33"), card: new Color("#ffffff", 0.08), text: new Color("#f3f1ea"),
                        dim: new Color("#aab0c6"), track: new Color("#ffffff", 0.18) });
@@ -533,11 +535,9 @@ function antigravityPage(w, d, family) {
   if (x === undefined) return oldData(w, title, d);
   if (!x || !x.daily.length) return notice(w, d, title, new Color(ANTIGRAVITY), ...(x
     ? ["還沒有 Antigravity 用量", "這台 Mac 還沒有可統計的本機對話紀錄，用 Antigravity 對話後就會出現。"]
-    : ["沒找到 Antigravity", "這台 Mac 沒找到 Antigravity（CLI 或 App）。安裝並使用後，下一次匯出就會出現。"]));
+    : ["沒找到 Antigravity", "這台 Mac 沒找到 agy CLI。安裝並使用後，下一次匯出就會出現。"]));
   // The footer shows the fullest of Antigravity's quota pools (Gemini, Claude/GPT); a tie keeps the first.
-  const top = pool => Math.max(-1, ...windows(pool).filter(Boolean).map(limitPct));
-  const pool = (d.others || []).filter(o => o.name === "Antigravity" && (o.limits || []).length)
-    .reduce((a, b) => !a || top(b) > top(a) ? b : a, null);
+  const pool = busiestPool((d.others || []).filter(o => o.name === "Antigravity" && (o.limits || []).length));
   usageLayout(w, d, family, {
     name: "Antigravity", hex: ANTIGRAVITY, ...splitTotals(x.last30, x.prev30, x.today), bars: x.daily.slice(-30), heat: x.daily,
     lifetime: x.lifetime, peak: x.peak, streak: x.streak, best: x.best_streak,
@@ -690,8 +690,7 @@ function antigravityLimitsPage(w, d, family) {
   if (!all.length) return notice(w, d, "Antigravity 額度", color, "沒找到 Antigravity", "這台 Mac 沒找到 agy CLI。安裝並登入後，下一次匯出就會出現。");
   const pools = all.filter(o => (o.limits || []).length);
   if (!pools.length) return notice(w, d, "Antigravity 額度", color, "這次沒讀到 Antigravity 額度", "這台 Mac 找到了 agy，但查詢失敗。通常是沒登入：請在終端機執行 agy 登入一次。");
-  const top = pool => Math.max(-1, ...pool.limits.map(limitPct));
-  const primary = pools.reduce((a, b) => !a || top(b) > top(a) ? b : a, null);
+  const primary = busiestPool(pools);
   const otherPools = pools.filter(p => p !== primary);
   limitsLayout(w, d, family, {
     smallTitle: "Antigravity 額度",
@@ -703,9 +702,30 @@ function antigravityLimitsPage(w, d, family) {
 
 // ---- 各家：every plan's limits at a glance ----
 // Claude's own limits first, then one pool per entry the Mac read from another tool's CLI (ChatGPT, Antigravity).
+function poolSlug(s) {
+  return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "default";
+}
+function busiestPool(pools) {
+  const top = pool => Math.max(-1, ...(pool.limits || []).map(limitPct));
+  return pools.reduce((a, b) => !a || top(b) > top(a) ? b : a, null);
+}
 function planPools(d) {
-  return [{ name: "Claude", models: null, plan: null, limits: mainLimits(d) }].concat(d.others.map(o => ({
-    name: o.name, models: o.models, plan: o.plan ? o.plan.charAt(0).toUpperCase() + o.plan.slice(1) : null, limits: o.limits || [] })));
+  return [{ id: "claude", name: "Claude", label: "Claude", shortName: "Claude", models: null, plan: null, limits: mainLimits(d) }]
+    .concat((d.others || []).map(o => ({
+      id: o.models ? poolSlug(o.name) + "-" + poolSlug(o.models) : poolSlug(o.name),
+      name: o.name,
+      label: o.models ? o.name + " " + o.models : o.name,
+      shortName: o.name === "ChatGPT" ? "Codex" : (o.models || o.name),
+      models: o.models,
+      plan: o.plan ? o.plan.charAt(0).toUpperCase() + o.plan.slice(1) : null,
+      limits: o.limits || [],
+    })));
+}
+function pageProvider(page) {
+  if (page === codexPage || page === codexLimitsPage) return "codex";
+  if (page === antigravityPage || page === antigravityLimitsPage || page === antigravityCostPage) return "antigravity";
+  if (page === usagePage || page === limitsPage || page === costPage) return "claude";
+  return "all";
 }
 // The two windows small and medium show as columns, so every pool's 每週 lines up (large lists every limit).
 const WINDOWS = ["5 小時", "每週"];
@@ -745,7 +765,7 @@ function othersPage(w, d, family) {
     h.addSpacer(nw);
     WINDOWS.forEach(c => { const s = h.addStack(); s.size = new Size(colW, 0); s.addSpacer(); label(s, c, 8, C.dim); });
     pools.forEach((pool, i) => {
-      if (pool.models && pools[i - 1].name !== pool.name) { w.addSpacer(3); label(w, pool.name, 9, C.dim, "bold"); }
+      if (pool.models && (i === 0 || pools[i - 1].name !== pool.name)) { w.addSpacer(3); label(w, pool.name, 9, C.dim, "bold"); }
       w.addSpacer(3);
       const r = w.addStack();
       r.centerAlignContent();
@@ -852,60 +872,167 @@ function calendarGrid(cal, weeks, width, gap, showMonths, hex = "#d97757") {
 
 // ---- 鎖定畫面（iOS 16 以上：圓形、長方形、單行） ----
 // iOS tints lock screen widgets itself, so everything is drawn in white.
-function lockPage(w, d, family) {
+function lockProviderInfo(d, provider) {
+  if (provider === "codex") {
+    const gpt = (d.others || []).find(o => o.name === "ChatGPT");
+    const [five, week] = gpt ? windows(gpt) : [null, null];
+    const daily = (d.codex && d.codex.daily) || [];
+    const last = daily.length ? daily[daily.length - 1] : null;
+    return {
+      provider: "codex", title: "✻ Codex", shortName: "Codex", inlineName: "Codex", ringSub: "Codex",
+      five, week, sub: last ? "最新 " + fmt(last[1]) : "", emptyMsg: "讀不到 Codex 額度",
+    };
+  }
+  if (provider === "antigravity") {
+    const pools = (d.others || []).filter(o => o.name === "Antigravity" && (o.limits || []).length);
+    const primary = busiestPool(pools);
+    const [five, week] = primary ? windows(primary) : [null, null];
+    const short = (primary && primary.models) || "Agy";
+    const today = d.antigravity && d.antigravity.today;
+    return {
+      provider: "antigravity", title: primary && primary.models ? "✻ Agy・" + primary.models : "✻ Antigravity",
+      shortName: short, inlineName: "Agy", ringSub: short,
+      five, week, sub: today ? "今天 " + fmt(today.actual) : "", emptyMsg: "讀不到 Agy 額度",
+    };
+  }
+  const [five, week] = windows({ limits: mainLimits(d) });
+  return {
+    provider: "claude", title: "✻ Claude", shortName: "Claude", inlineName: "Claude", ringSub: "5 小時",
+    five, week, sub: d.today ? "今天 " + fmt(d.today.actual) : "", emptyMsg: "讀不到 Claude 額度",
+  };
+}
+
+function lockPage(w, d, family, provider = "all") {
   w.setPadding(0, 0, 0, 0);  // iOS draws no widget background on the lock screen
   const white = Color.white(), soft = new Color("#ffffff", 0.75);
-  const five = mainLimits(d)[0], week = mainLimits(d)[1];
-  const p5 = five ? limitPct(five) : null;
+  const renderSingle = info => {
+    const five = info.five, week = info.week;
+    const p5 = five ? limitPct(five) : null, pW = week ? limitPct(week) : null;
+    if (family === "accessoryInline") {
+      const parts = [];
+      if (five) parts.push("5h " + p5 + "%");
+      if (week) parts.push("週 " + pW + "%");
+      const prefix = info.provider === "claude" ? "" : info.inlineName + " ";
+      const fallback = info.provider === "claude" ? (d.today ? fmt(d.today.actual) + " token" : info.emptyMsg) : (info.sub ? info.inlineName + " " + info.sub : info.emptyMsg);
+      label(w, "✻ " + (parts.length ? prefix + parts.join("・") : fallback), 12, white);
+      return;
+    }
+    if (family === "accessoryCircular") {
+      w.addAccessoryWidgetBackground = true;
+      const val = p5 ?? pW;
+      const r = w.addStack();
+      r.addSpacer();
+      addImg(r, ring(56, val || 0, white, { lw: 56 * 0.12, track: new Color("#ffffff", 0.3), text: val === null ? "—" : val + "%",
+        sub: info.ringSub, fontScale: 0.28, subScale: 0.13, subColor: white }), 56, 56);
+      r.addSpacer();
+      return;
+    }
+    const h = w.addStack();
+    h.centerAlignContent();
+    label(h, info.title, 12, white, "bold");
+    h.addSpacer();
+    w.addSpacer(2);
+    const barLimit = five || week;
+    if (barLimit) {
+      const barPct = five ? p5 : pW;
+      const r = w.addStack();
+      r.centerAlignContent();
+      label(r, barLimit.label + " " + barPct + "%", 12, white, "bold");
+      r.addSpacer();
+      if (canTick(barLimit)) liveDate(r, new Date(barLimit.resets), "timer", 11, soft, 46);
+      w.addSpacer(3);
+      addImg(w, progress(150, barPct, white, 5, new Color("#ffffff", 0.3)), 150, 5);
+      w.addSpacer(3);
+    } else {
+      label(w, info.emptyMsg, 11, soft);
+      w.addSpacer(3);
+    }
+    const tail = [five && week ? "每週 " + pW + "%" : "", info.sub].filter(Boolean).join("・");
+    if (tail) label(w, tail, 11, soft);
+  };
+
+  if (provider !== "all") return renderSingle(lockProviderInfo(d, provider));
+  const entries = ["claude", "codex", "antigravity"].map(p => lockProviderInfo(d, p)).filter(e => e.five || e.week);
+  if (entries.length <= 1) return renderSingle(entries[0] || lockProviderInfo(d, "claude"));
+
+  const score = e => e.five ? limitPct(e.five) : limitPct(e.week);
   if (family === "accessoryInline") {
-    const parts = [];
-    if (five) parts.push("5h " + p5 + "%");
-    if (week) parts.push("週 " + limitPct(week) + "%");
-    label(w, "✻ " + (parts.length ? parts.join("・") : fmt(d.today.actual) + " token"), 12, white);
+    label(w, "✻ " + entries.map(e => e.inlineName + " " + score(e) + "%").join("・"), 12, white);
     return;
   }
   if (family === "accessoryCircular") {
     w.addAccessoryWidgetBackground = true;
+    const top = entries.reduce((a, b) => score(b) > score(a) ? b : a);
     const r = w.addStack();
     r.addSpacer();
-    addImg(r, ring(56, p5 || 0, white, { lw: 56 * 0.12, track: new Color("#ffffff", 0.3), text: p5 === null ? "—" : p5 + "%",
-      sub: "5 小時", fontScale: 0.28, subScale: 0.13, subColor: white }), 56, 56);
+    addImg(r, ring(56, score(top), white, { lw: 56 * 0.12, track: new Color("#ffffff", 0.3), text: score(top) + "%",
+      sub: top.shortName, fontScale: 0.28, subScale: 0.13, subColor: white }), 56, 56);
     r.addSpacer();
     return;
   }
-  // accessoryRectangular
   const h = w.addStack();
   h.centerAlignContent();
-  label(h, "✻ Claude", 12, white, "bold");
+  label(h, "✻ AI 額度", 11, white, "bold");
   h.addSpacer();
-  w.addSpacer(2);
-  if (five) {
+  const ticking = entries.map(e => e.five).filter(canTick).sort((a, b) => limitPct(b) - limitPct(a))[0];
+  if (ticking) liveDate(h, new Date(ticking.resets), "timer", 10, soft, 44);
+  w.addSpacer(3);
+  entries.slice(0, 3).forEach((e, i) => {
+    if (i) w.addSpacer(2);
     const r = w.addStack();
     r.centerAlignContent();
-    label(r, "5 小時 " + p5 + "%", 12, white, "bold");
+    const box = (bw, fn) => { const s = r.addStack(); s.size = new Size(bw, 0); s.centerAlignContent(); fn(s); };
+    box(52, s => label(s, e.shortName, 10, white, "bold"));
+    box(54, s => label(s, e.five ? "5h " + limitPct(e.five) + "%" : "5h –", 10, white));
     r.addSpacer();
-    if (canTick(five)) liveDate(r, new Date(five.resets), "timer", 11, soft, 46);
-    w.addSpacer(3);
-    addImg(w, progress(150, p5, white, 5, new Color("#ffffff", 0.3)), 150, 5);
-    w.addSpacer(3);
-  }
-  label(w, (week ? "每週 " + limitPct(week) + "%・" : "") + "今天 " + fmt(d.today.actual), 11, soft);
+    label(r, e.week ? "週 " + limitPct(e.week) + "%" : "週 –", 10, soft);
+  });
 }
 
 // A sentence for Siri / Shortcuts: limits with time left, then today's token use.
-function spokenSummary(d) {
+function speakWindow(x) {
+  let s = x.label + "用了百分之" + limitPct(x);
+  if (canTick(x)) {
+    const m = Math.round((new Date(x.resets) - Date.now()) / 60000);
+    s += "，" + (m >= 60 ? Math.floor(m / 60) + " 小時 " : "") + (m % 60) + " 分後重置";
+  }
+  return s;
+}
+function spokenSummary(d, provider = "all") {
   if (!d) return "現在讀不到用量資料。";
-  const parts = [];
-  mainLimits(d).forEach(x => {
-    let s = x.label + "用了百分之" + limitPct(x);
-    if (canTick(x)) {
-      const m = Math.round((new Date(x.resets) - Date.now()) / 60000);
-      s += "，" + (m >= 60 ? Math.floor(m / 60) + " 小時 " : "") + (m % 60) + " 分後重置";
+  if (provider === "claude") {
+    const parts = mainLimits(d).map(speakWindow);
+    parts.push("今天用了 " + fmt(d.today.actual) + " token");
+    return "Claude 狀態：" + parts.join("；") + "。";
+  }
+  if (provider === "codex") {
+    const gpt = (d.others || []).find(o => o.name === "ChatGPT");
+    const parts = gpt ? (gpt.limits || []).map(speakWindow) : [];
+    const daily = (d.codex && d.codex.daily) || [];
+    if (daily.length) {
+      const [date, total] = daily[daily.length - 1];
+      parts.push((d.range && date === d.range[1] ? "今天" : md(date) + " ") + "用了 " + fmt(total) + " token");
     }
-    parts.push(s);
-  });
-  parts.push("今天用了 " + fmt(d.today.actual) + " token");
-  return "Claude 狀態：" + parts.join("；") + "。";
+    return parts.length ? "Codex 狀態：" + parts.join("；") + "。" : "目前讀不到 Codex 狀態。";
+  }
+  const agyPools = (d.others || []).filter(o => o.name === "Antigravity" && (o.limits || []).length);
+  const activeAgy = agyPools.filter(p => p.limits.some(x => limitPct(x) > 0));
+  const chosenAgy = activeAgy.length ? activeAgy : agyPools.slice(0, 1);
+  if (provider === "antigravity") {
+    const parts = chosenAgy.map(p => (p.models ? p.models + " " : "") + p.limits.slice(0, 2).map(speakWindow).join("，"));
+    if (d.antigravity && d.antigravity.today) parts.push("今天用了 " + fmt(d.antigravity.today.actual) + " token");
+    return parts.length ? "Antigravity 狀態：" + parts.join("；") + "。" : "目前讀不到 Antigravity 狀態。";
+  }
+  const hasOthers = (d.others || []).some(o => (o.limits || []).length);
+  if (!hasOthers) return spokenSummary(d, "claude");
+  const parts = [];
+  const claude = mainLimits(d);
+  if (claude.length) parts.push("Claude " + claude.map(speakWindow).join("，"));
+  const gpt = (d.others || []).find(o => o.name === "ChatGPT" && (o.limits || []).length);
+  if (gpt) parts.push("ChatGPT " + gpt.limits.slice(0, 2).map(speakWindow).join("，"));
+  chosenAgy.forEach(p => parts.push("Antigravity " + (p.models ? p.models + " " : "") + p.limits.slice(0, 2).map(speakWindow).join("，")));
+  if (!parts.length) return spokenSummary(d, "claude");
+  return "AI 狀態：" + parts.join("；") + "。";
 }
 
 function modelName(m) {
@@ -928,6 +1055,7 @@ function costLayout(w, d, family, u) {
   // Prices come from the official pricing page (read by the Mac at most once a day), else the built-in table.
   const priceDate = c.prices && c.prices.fetched ? md(c.prices.fetched.slice(0, 10)) : "";
   const priceNote = priceDate ? "API 牌價 " + priceDate + " 更新" : "內建 API 牌價";
+  const saved = Math.max(0, noCache - total);
   if (family === "small") {
     header(w, d, u.smallTitle, u.color);
     w.addSpacer(6);
@@ -936,7 +1064,7 @@ function costLayout(w, d, family, u) {
     label(w, "是 $" + plan + " 方案的 " + times + " 倍", 9, C.dim);
     w.addSpacer();
     const cw = contentWidth(family);
-    addImg(w, bars(vals, u.color, cw, 22, u.color === C.actual ? vals.length - 1 : undefined), cw, 22);
+    addImg(w, bars(vals, u.color, cw, 22), cw, 22);
     w.addSpacer(4);
     label(w, "今天 " + usd(today) + "・" + priceNote, 9, C.dim);
     return;
@@ -947,7 +1075,7 @@ function costLayout(w, d, family, u) {
   tiles(w, [
     ["近 30 天", usd(total), "$" + plan + " 方案的 " + times + " 倍", u.color],
     ["今天", usd(today), month ? "本月 " + usd(month[1]) : "", u.color],
-    ["快取省下", usd(noCache - total), "沒快取要 " + usd(noCache), C.cache],
+    ["快取省下", usd(saved), "沒快取要 " + usd(noCache), C.cache],
   ], cw);
   const n = c.daily.length, ticks = n ? [[0, md(c.daily[0][0])], [Math.floor(n / 2), md(c.daily[Math.floor(n / 2)][0])], [n - 1, md(c.daily[n - 1][0])]] : [];
   if (family === "medium") {
@@ -987,7 +1115,7 @@ function antigravityCostPage(w, d, family) {
   if (x === undefined || (x && x.costs === undefined)) return oldData(w, "Antigravity 費用", d);
   if (!x || !x.daily.length) return notice(w, d, "Antigravity 費用", new Color(ANTIGRAVITY), ...(x
     ? ["還沒有 Antigravity 費用", "這台 Mac 還沒有可估算的本機對話紀錄，用 Antigravity 對話後就會出現。"]
-    : ["沒找到 Antigravity", "這台 Mac 沒找到 Antigravity（CLI 或 App）。安裝並使用後，下一次匯出就會出現。"]));
+    : ["沒找到 Antigravity", "這台 Mac 沒找到 agy CLI。安裝並使用後，下一次匯出就會出現。"]));
   costLayout(w, d, family, {
     name: "Antigravity 費用", smallTitle: "Antigravity 費用", color: new Color(ANTIGRAVITY), nameW: 132,
     total: x.cost_usd || 0, noCache: x.cost_nocache_usd || 0, plan: SETTINGS.agyPlanUSD || 20, costs: x.costs,
@@ -1008,47 +1136,56 @@ async function notify(id, title, body, opts) {
 async function sideEffects(d) {
   if (!d) return;
   const now = Date.now();
-  const main = mainLimits(d);
-  // 1. Reset reminders are scheduled ahead for the exact reset time (same identifier = rescheduled, not duplicated).
-  for (const x of main) {
-    const id = "claude-reset-" + (x.label === "5 小時" ? "5h" : "week");
-    try {
-      if (SETTINGS.notifyReset && x.resets && new Date(x.resets) > now && x.percent > 0) {
-        await notify(id, "Claude " + x.label + "額度回滿了", "剛重置，可以繼續放心用。", { at: new Date(x.resets), sound: "complete" });
-      } else await Notification.removePending([id]);
-    } catch (e) { console.log("排定重置通知失敗：" + e); }
-  }
-  // 2. High use: once per 5-hour window.
-  const five = main.find(x => x.label === "5 小時");
-  if (SETTINGS.notifyHigh && five && limitPct(five) >= SETTINGS.highAt && MEMO.highFor !== five.resets) {
-    try {
-      await notify("claude-high", "Claude 5 小時額度用了 " + limitPct(five) + "%", resetText(five, false) + "。", {});
-      MEMO.highFor = five.resets;
-    } catch (e) { console.log("高用量通知失敗：" + e); }
-  }
-  // 3. Reminders and calendar (asks for permission the first time; turn on in the settings page).
-  const week = main.find(x => x.label === "每週");
-  if (SETTINGS.weeklyReminder && week && limitPct(week) >= SETTINGS.highAt && MEMO.reminderFor !== week.resets) {
-    try {
-      const r = new Reminder();
-      r.title = "Claude 每週額度已用 " + limitPct(week) + "%";
-      r.notes = resetText(week, false);
-      r.dueDate = new Date(now + 60 * 60 * 1000);
-      r.calendar = await Calendar.defaultForReminders();
-      r.save();
-      MEMO.reminderFor = week.resets;
-    } catch (e) { console.log("建立提醒事項失敗：" + e); }
-  }
-  if (SETTINGS.calendarReset && week && week.resets && MEMO.eventFor !== week.resets) {
-    try {
-      const ev = new CalendarEvent();
-      ev.title = "Claude 每週額度重置";
-      ev.startDate = new Date(week.resets);
-      ev.endDate = new Date(new Date(week.resets).getTime() + 15 * 60 * 1000);
-      ev.calendar = await Calendar.defaultForEvents();
-      ev.save();
-      MEMO.eventFor = week.resets;
-    } catch (e) { console.log("寫入行事曆失敗：" + e); }
+  MEMO.highForMap = MEMO.highForMap || {};
+  MEMO.reminderForMap = MEMO.reminderForMap || {};
+  MEMO.eventForMap = MEMO.eventForMap || {};
+  if (MEMO.highFor && !MEMO.highForMap.claude) MEMO.highForMap.claude = MEMO.highFor;
+  if (MEMO.reminderFor && !MEMO.reminderForMap.claude) MEMO.reminderForMap.claude = MEMO.reminderFor;
+  if (MEMO.eventFor && !MEMO.eventForMap.claude) MEMO.eventForMap.claude = MEMO.eventFor;
+
+  for (const pool of planPools(d)) {
+    const [five, week] = windows(pool);
+    // 1. Reset reminders are scheduled ahead for the exact reset time (same identifier = rescheduled, not duplicated).
+    for (const [x, suffix] of [[five, "5h"], [week, "week"]]) {
+      const id = pool.id + "-reset-" + suffix;
+      try {
+        if (SETTINGS.notifyReset && x && x.resets && new Date(x.resets) > now && x.percent > 0) {
+          await notify(id, pool.label + " " + x.label + "額度回滿了", "剛重置，可以繼續放心用。", { at: new Date(x.resets), sound: "complete" });
+        } else await Notification.removePending([id]);
+      } catch (e) { console.log("排定重置通知失敗：" + e); }
+    }
+    // 2. High use: once per 5-hour window per provider pool.
+    const key = five && (five.resets || five.at);
+    if (SETTINGS.notifyHigh && five && key && limitPct(five) >= SETTINGS.highAt && MEMO.highForMap[pool.id] !== key) {
+      try {
+        await notify(pool.id + "-high", pool.label + " 5 小時額度用了 " + limitPct(five) + "%", (resetText(five, false) || "已達門檻") + "。", {});
+        MEMO.highForMap[pool.id] = key;
+      } catch (e) { console.log("高用量通知失敗：" + e); }
+    }
+    // 3. Reminders and calendar (asks for permission the first time; turn on in the settings page).
+    const wkey = week && (week.resets || week.at);
+    if (SETTINGS.weeklyReminder && week && wkey && limitPct(week) >= SETTINGS.highAt && MEMO.reminderForMap[pool.id] !== wkey) {
+      try {
+        const r = new Reminder();
+        r.title = pool.label + " 每週額度已用 " + limitPct(week) + "%";
+        r.notes = resetText(week, false);
+        r.dueDate = new Date(now + 60 * 60 * 1000);
+        r.calendar = await Calendar.defaultForReminders();
+        r.save();
+        MEMO.reminderForMap[pool.id] = wkey;
+      } catch (e) { console.log("建立提醒事項失敗：" + e); }
+    }
+    if (SETTINGS.calendarReset && week && week.resets && MEMO.eventForMap[pool.id] !== week.resets) {
+      try {
+        const ev = new CalendarEvent();
+        ev.title = pool.label + " 每週額度重置";
+        ev.startDate = new Date(week.resets);
+        ev.endDate = new Date(new Date(week.resets).getTime() + 15 * 60 * 1000);
+        ev.calendar = await Calendar.defaultForEvents();
+        ev.save();
+        MEMO.eventForMap[pool.id] = week.resets;
+      } catch (e) { console.log("寫入行事曆失敗：" + e); }
+    }
   }
   // 5. New version on GitHub? Only reads a tiny text file, at most every 12 hours; nothing is sent.
   if (SETTINGS.checkUpdates && (!MEMO.checkedAt || now - MEMO.checkedAt > 12 * 3600 * 1000)) {
@@ -1128,15 +1265,28 @@ async function settingsPage(data) {
     });
     t.addRow(r);
   };
+  const lockRow = (name, fam) => {
+    const r = new UITableRow();
+    r.height = 48;
+    const n = r.addText(name);
+    n.widthWeight = 36;
+    [["各家", othersPage], ["Claude", usagePage], ["Codex", codexPage], ["Agy", antigravityPage]].forEach(([lbl, pg]) => {
+      const b = r.addButton(lbl);
+      b.widthWeight = 16;
+      b.centerAligned();
+      b.onTap = async () => { await preview(pg, fam); render(); };
+    });
+    t.addRow(r);
+  };
   function render() {
     t.removeAllRows();
     header("預覽（點小／中／大）");
     PAGES.forEach(([name, page]) => sizeRow(name, page));
-    action("鎖定畫面・長方形", null, () => preview(usagePage, "accessoryRectangular"));
-    action("鎖定畫面・圓形", null, () => preview(usagePage, "accessoryCircular"));
+    lockRow("鎖定畫面・長方形", "accessoryRectangular");
+    lockRow("鎖定畫面・圓形", "accessoryCircular");
     header("通知");
-    toggle("notifyReset", "額度重置時通知", "5 小時與每週額度回滿的那一刻（事先排好，時間準）");
-    toggle("notifyHigh", "5 小時額度用到 " + SETTINGS.highAt + "% 時通知", "每個 5 小時區段最多一次");
+    toggle("notifyReset", "額度重置時通知", "各家 5 小時與每週額度回滿的那一刻（事先排好，時間準）");
+    toggle("notifyHigh", "5 小時額度用到 " + SETTINGS.highAt + "% 時通知", "各家每個 5 小時區段最多一次");
     action("　門檻：" + SETTINGS.highAt + "%（點一下切換 70／80／90）", null, () => {
       SETTINGS.highAt = SETTINGS.highAt >= 90 ? 70 : SETTINGS.highAt + 10; save(); });
     // iOS usually shows no banner for an app that is open in front, so the test fires 5 s later:
@@ -1267,7 +1417,7 @@ function build(page, data, family) {
     notice(w, null, "AI 用量", C.actual, "暫時讀不到用量資料",
       "iCloud 可能還在同步，稍後會自動重試；也可以點一下小工具重新執行。", 3);
   } else if (String(family).startsWith("accessory")) {
-    lockPage(w, data, family);  // lock screen: one design for every parameter
+    lockPage(w, data, family, pageProvider(page));  // lock screen: adapts to the chosen provider or shows all
   } else {
     page(w, data, family);
     if (hasUpdate() && family !== "small") {
@@ -1289,8 +1439,10 @@ if (config.runsInWidget) {
 } else if (!config.runsInApp) {
   // Run from Shortcuts or Siri: no menu; loading the data above already refreshed the phone's cached copy.
   // Hand back a sentence Siri can read out.
-  Script.setShortcutOutput(spokenSummary(data));
-  if (config.runsWithSiri) Speech.speak(spokenSummary(data));  // (4) Siri reads it out, no extra Shortcuts action needed
+  const sProvider = pageProvider(pickPage((typeof args !== "undefined" && (args.shortcutParameter || args.widgetParameter)) || pageFromName()));
+  const speech = spokenSummary(data, sProvider);
+  Script.setShortcutOutput(speech);
+  if (config.runsWithSiri) Speech.speak(speech);  // (4) Siri reads it out, no extra Shortcuts action needed
   try { await sideEffects(data); } catch (e) { console.log(e); }
 } else {
   // Run inside the app: the settings page (previews, notifications, look, reminders, updates).

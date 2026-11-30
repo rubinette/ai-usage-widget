@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const usageText = `usage: ai-usage-widget export | check FILE
+const usageText = `usage: ai-usage-widget export | check FILE | status [--compact] [--json] [FILE]
 `
 
 const (
@@ -43,6 +43,8 @@ func main() {
 			os.Exit(2)
 		}
 		os.Exit(check(os.Args[2], time.Now()))
+	case "status":
+		os.Exit(runStatus(os.Args[2:], time.Now()))
 	case "help", "-h", "--help":
 		fmt.Print(usageText)
 	default:
@@ -73,7 +75,7 @@ func exportEnv() (env, error) {
 		return env{}, err
 	}
 	e := env{now: time.Now(), home: home, state: state, days: 90,
-		widget:      filepath.Join(home, "Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents"),
+		widget:      resolveWidgetDir(home),
 		fetchPrices: os.Getenv("USAGE_WIDGET_PRICE_FETCH") != "0",
 		pageScripts: os.Getenv("USAGE_WIDGET_PAGE_SCRIPTS") != "0"}
 	if v := os.Getenv("USAGE_WIDGET_SKIP_PAGES"); v != "" {
@@ -84,13 +86,17 @@ func exportEnv() (env, error) {
 			return env{}, fmt.Errorf("USAGE_DAYS: %w", err)
 		}
 	}
+	return e, nil
+}
+
+func resolveWidgetDir(home string) string {
 	if v, ok := os.LookupEnv("USAGE_WIDGET_DIR"); ok {
 		if v == "~" || strings.HasPrefix(v, "~/") {
-			v = home + v[1:]
+			return home + v[1:]
 		}
-		e.widget = v
+		return v
 	}
-	return e, nil
+	return filepath.Join(home, "Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents")
 }
 
 // dirs returns $HOME and the directory holding the executable.

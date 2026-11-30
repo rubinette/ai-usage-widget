@@ -253,7 +253,7 @@ func TestSummarizeAntigravityCosts(t *testing.T) {
 	// 1M input ($3) + 1M output ($15) = $18.00 (previous month)
 	*rows.at(rowKey{"2026-10-15", "claude-sonnet-4-6", "CLI"}) = counts{1_000_000, 1_000_000, 0, 0, 1}
 
-	got := summarizeAntigravity(now, &rows, gp, cp)
+	got := summarizeAntigravity(now, &rows, nil, gp, cp)
 	if got.CostUSD != 30.6 || got.CostNoCacheUSD != 42 {
 		t.Fatalf("CostUSD=%v CostNoCacheUSD=%v, want 30.6, 42", got.CostUSD, got.CostNoCacheUSD)
 	}
@@ -268,6 +268,74 @@ func TestSummarizeAntigravityCosts(t *testing.T) {
 	}
 	if got.Costs.Prices.Source != "official" {
 		t.Fatalf("Source = %q, want official", got.Costs.Prices.Source)
+	}
+}
+
+func TestExportAntigravityLongPromptAndTieredClaude(t *testing.T) {
+	now := othersNow(t)
+	tmp := t.TempDir()
+	e := env{now: now, home: filepath.Join(tmp, "home"), state: filepath.Join(tmp, "state"), days: 90}
+	os.MkdirAll(e.state, 0o755)
+
+	cacheJSON := `{
+		"fetched": "` + now.Format(secondsLayout) + `",
+		"source": "test",
+		"prices": {"gemini-3.1-pro-preview": [2, 2, 2, 0.2, 12]},
+		"long": {"gemini-3.1-pro-preview": [4, 4, 4, 0.4, 18]},
+		"long_threshold": 200000,
+		"error": null
+	}`
+	if err := os.WriteFile(filepath.Join(e.state, "gemini-prices.json"), []byte(cacheJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	claudePrices := prices{
+		base: map[string]price{
+			"claude-sonnet-4-6": {3, 3.75, 6, 0.3, 15},
+		},
+	}
+
+	logDir := filepath.Join(e.home, ".gemini/antigravity-cli/brain/conv-long/.system_generated/logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := strings.Join([]string{
+		// 150k prompt (<= 200k): base rate $0.81, nocache $0.90
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T03:00:00Z","model":"gemini-3.1-pro-preview","input_tokens":100000,"output_tokens":50000,"cache_read_tokens":50000}`,
+		// 300k prompt (> 200k): long rate $2.64, nocache $3.00
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T03:05:00Z","model":"gemini-3.1-pro-preview","input_tokens":200000,"output_tokens":100000,"cache_read_tokens":100000}`,
+		// Tiered Claude model inside Antigravity: $4.50, nocache $4.50
+		`{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T03:10:00Z","model":"claude-sonnet-4-6-high","input_tokens":1000000,"output_tokens":100000,"cache_read_tokens":0}`,
+		"",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(logDir, "transcript.jsonl"), []byte(transcript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := exportAntigravity(e, claudePrices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.CostUSD != 7.95 || got.CostNoCacheUSD != 8.4 {
+		t.Fatalf("CostUSD=%v CostNoCacheUSD=%v, want 7.95, 8.4", got.CostUSD, got.CostNoCacheUSD)
+	}
+	if len(got.Costs.Models) != 2 ||
+		got.Costs.Models[0] != ([2]any{"claude-sonnet-4-6", 4.5}) ||
+		got.Costs.Models[1] != ([2]any{"gemini-3.1-pro-preview", 3.45}) {
+		t.Fatalf("Costs.Models = %+v", got.Costs.Models)
+	}
+	if len(got.Costs.Months) != 1 || got.Costs.Months[0] != ([3]any{"2026-11", 7.95, 1}) {
+		t.Fatalf("Costs.Months = %+v", got.Costs.Months)
+	}
+
+	// After transcript cleanup, ledger fallback retains base-rate cost estimates instead of dropping to $0.
+	os.RemoveAll(filepath.Join(e.home, ".gemini"))
+	afterClean, err := exportAntigravity(e, claudePrices)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterClean.CostUSD != 6.93 {
+		t.Fatalf("after cleanup CostUSD=%v, want 6.93", afterClean.CostUSD)
 	}
 }
 

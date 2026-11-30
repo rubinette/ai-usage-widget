@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -62,8 +63,25 @@ func export(e env) error {
 			return err
 		}
 		sum := summarize(e, s, p.meta)
-		sum.Limits = planLimits(e)
-		sum.Others, sum.Codex = otherPlans(e)
+		var (
+			wg     sync.WaitGroup
+			limits []limit
+			others []otherPlan
+			codex  *codexUsage
+		)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			limits = planLimits(e)
+		}()
+		go func() {
+			defer wg.Done()
+			others, codex = otherPlans(e)
+		}()
+		wg.Wait()
+		sum.Limits = limits
+		sum.Others = others
+		sum.Codex = codex
 		sum.Antigravity = agyUsage
 		var b bytes.Buffer
 		enc := json.NewEncoder(&b)

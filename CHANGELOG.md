@@ -1,5 +1,21 @@
 # 更新紀錄
 
+## 2026.11.30.14
+
+- **鎖定畫面、Siri 與推播通知全面支援各家工具**：
+  - **鎖定畫面（`lockPage`）**：選主腳本「AI Token 用量」（各家）且有多家額度時，單行顯示各家 5 小時摘要（`Claude …・Codex …・Agy …`）、圓形顯示最高用量圓環、長方形並排列出最多 3 家 5 小時／每週百分比與最近倒數；改選「AI Token 用量・Claude／Codex／Antigravity」則只顯示對應工具。只有 Claude 時維持原本的單一 Claude 版面。設定頁鎖定畫面預覽可切換「各家／Claude／Codex／Agy」。
+  - **Siri 語音摘要（`spokenSummary`）**：依捷徑或 Script 名稱讀出各家或指定工具的額度與重置時間（多模型池時略過未使用的 Antigravity 次要組，只有 Claude 時維持原句式）。
+  - **通知、提醒事項與行事曆（`sideEffects`）**：依 `planPools()` 為 Claude、ChatGPT 與 Antigravity 各模型池分別排定重置通知、5 小時高用量通知、每週提醒事項與行事曆重置事件，並自動遷移舊版 `MEMO.highFor`／`reminderFor`／`eventFor` 紀錄避免重複推播。
+- **Mac 終端機新增唯讀狀態命令 `ai-usage-widget status`**：
+  - `mac/status.go` 新增 `status [--compact] [--json] [FILE]` 子命令（預設唯讀 iCloud 的 `ai-usage.json`，不寫檔也不呼叫各家 CLI），支援 ANSI 進度條、已過期重置歸零（顯示「已重置」）、`>= 100%` 速度警告、`> 90` 分鐘過時提醒、`--compact` 單行摘要與 `--json` 結構化輸出。
+- **Mac 端並行查詢與 Antigravity 長提示定價修正**：
+  - `mac/export.go` 與 `mac/others.go` 使用 `sync.WaitGroup` 並行執行 `claude -p /usage`、`codex app-server` 與 `agy -p /usage`，各自寫入獨立結果後依固定順序彙整，不共享可變狀態。
+  - `mac/prices.go` 與 `mac/antigravity.go` 改為在掃描 `PLANNER_RESPONSE` 時依每則回覆的 `input + cache_read` token 數計價（支援 `gemini-3.1-pro-preview` 等 `> 200k` 長提示價，以及 Antigravity 內帶階級後綴的 Claude 模型查表），對話被清理後仍由 `antigravity-daily.csv` 帳本退回基本費率估算。
+- **小工具修正與自動化測試工具**：
+  - 修正 `applyTheme()` 在設定頁切換主題時直接修改全域 `C` 而未還原 `BASE_COLORS` 的問題；修正 `costLayout` 快取省下金額出現負數（改以 `Math.max(0, ...)` 夾限）、`othersPage` 小尺寸首列索引保護與 Antigravity 缺資料提示文字。
+  - 新增零外部相依的 `tools/test_widget.mjs` 沙盒行為測試（覆蓋路由、缺資料、主題切換、負快取夾限、多工具鎖定畫面／Siri／通知去重、`nextRefresh` 與設定頁）；`tools/preview/index.html` 的 `&lock=1` 預設改畫「各家、Claude、Codex、Antigravity」4 組鎖定畫面，並更新 `docs/images/widgets/8-lock-*.png`、`README.md` 與 `CLAUDE.md`。
+- **驗證**：`cd mac && go test -race -count=1 ./...`（含 `TestExport`、`TestExportAntigravityLongPromptAndTieredClaude`、`TestLookupAgyPrice`、`TestRunStatusModesAndEdgeCases`、`TestRunStatusOnSampleFixture`）與 `bash mac/build.sh --check` 全數通過，golden test 無差異。`node --check --input-type=module < "ios/AI Token 用量.js"` 與 `node tools/test_widget.mjs`（10/10）全數通過。無頭 Chrome 預覽（`tools/preview/index.html`）於 `320x568`、`375x667`、`375x812`、`402x874`、`466x678`（固定時鐘）及 `320x568`、`402x874`（即時時鐘）驗證 27 個主畫面小工具與 12 個鎖定畫面小工具皆為 `title=done`、`overs=0`，並檢視 3 張新截圖 `8-lock-circular.png`、`8-lock-rectangular.png`、`8-lock-inline.png`。實測 `./mac/ai-usage-widget status`、`--compact` 與 `--json` 於 `tools/preview/sample.json` 及本機 iCloud `ai-usage.json` 皆正常輸出且結束碼為 0。
+
 ## 2026.11.30.13
 
 - **新增「Codex 額度」與「Antigravity 額度」兩個獨立額度頁**：比照「Claude 額度」頁顯示 5 小時與每週額度圓環儀表、即時倒數到重置、大尺寸照目前速度重置前的推估百分比，並於未使用的視窗顯示「未使用」（取代空白時間）。

@@ -133,7 +133,9 @@ ai-usage-widget export（launchd 每 5 分鐘）→ iCloud Scriptable/ai-usage.j
   不讀本機的 `~/.codex/sessions`：結束的對話是 zstd 壓縮檔（Go 標準函式庫沒有解壓縮器），只有這台 Mac 的用量，
   而且 Codex Desktop 會把 Claude Code 的對話匯入成同樣格式的檔案，照算會重複。代價是統計晚一到兩天、日期以 UTC 劃分。
 - Antigravity 每天的 token 數與 API 估價（`antigravity` 欄位，「Antigravity」與「Antigravity 費用」頁）來自本機 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
-  的 `PLANNER_RESPONSE`（`agy` 沒有伺服器端每日 token 統計介面；子代理各自成檔不重複、`/fork` 依 step/時間/模型/token 去重），並與執行檔旁的 `antigravity-daily.csv` 帳本合併保留歷史；費用依 `gemini-prices.json`（與 Claude 模型的 `api-prices.json`）估算後放進 `antigravity.costs`。
+  的 `PLANNER_RESPONSE`（`agy` 沒有伺服器端每日 token 統計介面；子代理各自成檔不重複、`/fork` 依 step/時間/模型/token 去重），並與執行檔旁的 `antigravity-daily.csv` 帳本合併保留歷史；費用依每則回覆的提示長度比對 `gemini-prices.json`（支援 `> 200k` 長提示價）與 `api-prices.json`（Antigravity 內選用帶階級後綴的 Claude 模型亦先正規化再查表）後放進 `antigravity.costs`，已清理對話的歷史列退回帳本基本費率估算。
+- `export` 查詢各家 CLI 額度時，`planLimits`（`claude`）與 `otherPlans` 內的 `codexSession`／`agyLimits` 各自在獨立 goroutine 並行執行（各自寫入獨立變數，不共享可變狀態）。
+- Mac CLI 除 `export` 與 `check` 外另有唯讀的 `status [--compact] [--json] [FILE]`（`mac/status.go`），預設讀取 iCloud Scriptable（或 `USAGE_WIDGET_DIR`）的 `ai-usage.json`。
 - `install.sh` 把 `mac/ai-usage-widget` 和 `.js` **複製**到 `~/.ai-usage-widget/`（先複製成新檔再改名、拿掉下載的隔離標記），
   再裝 `export` LaunchAgent（並自動遷移舊版 `~/.claude/token-usage/` 與 `claude-usage-*` 設定）。改了 repo 裡的檔案，背景服務還是跑舊的，要重跑 `bash install.sh`。
 - 頁面：一份腳本畫九頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
@@ -150,12 +152,13 @@ ai-usage-widget export（launchd 每 5 分鐘）→ iCloud Scriptable/ai-usage.j
 ## 指令
 
 ```bash
-cd mac && go test ./...                                              # golden test：testdata/export/<case> 的固定輸入與預期輸出
+cd mac && go test -race -count=1 ./...                                 # golden test 與單元測試（含資料競爭檢查）
 cd mac && go test -run 'TestExport/full' ./...                       # 只跑一個 case
 cd mac && go test -run TestExport -update ./...                      # 刻意改了輸出時，重寫各 case 的 want/（改完看 git diff）
 bash mac/build.sh                                                    # vet、測試、重編 mac/ai-usage-widget（改 Go 之後一定要跑）
 bash mac/build.sh --check                                            # commit 前確認執行檔與原始碼同步
 node --check --input-type=module < "ios/AI Token 用量.js"             # JS 語法檢查（腳本用 top-level await）
+node tools/test_widget.mjs                                           # 無需 iPhone 的小工具行為測試（路由、鎖定畫面、Siri、通知、主題重置）
 ```
 
 改 Go 一定要重編並把 `mac/ai-usage-widget` 一起 commit：install.sh 只複製這個檔案，不會編譯。

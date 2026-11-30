@@ -15,7 +15,7 @@ claude、codex、agy 額度與 Codex  ─┘
 ```
 
 - **跨工具總覽與個別頁面**：「各家」（主腳本「AI Token 用量」）並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的 5 小時與每週額度；「Claude」、「Codex」與「Antigravity」各有一頁每日 token 用量，三頁版面相同；「Claude 額度」、「Codex 額度」與「Antigravity 額度」各有自己的額度頁（圓環儀表、即時倒數與速度推估），三頁共用版面。
-- **Claude Code 統計**：Claude（用量）、Claude 額度與 Claude 費用 3 頁統計本機 Claude Code CLI 紀錄，頁名都有「Claude」，在 Script 清單裡不會跟 Codex、Antigravity 的頁面搞混（鎖定畫面與 Siri 語音摘要目前也報 Claude 的額度與今日 token 用量）。
+- **Claude Code 統計**：Claude（用量）、Claude 額度與 Claude 費用 3 頁統計本機 Claude Code CLI 紀錄，頁名都有「Claude」，在 Script 清單裡不會跟 Codex、Antigravity 的頁面搞混。鎖定畫面、Siri 語音摘要與推播通知支援各家額度。
 
 ## 交給 AI 代理自動設定（推薦）
 
@@ -150,16 +150,17 @@ Haiku 5.5 提示超過 10 萬 token 的請求依官方規則用較高的價格�
 | :-: | :-: | :-: |
 | <img src="docs/images/widgets/8-lock-circular.png" width="88" alt="鎖定畫面・圓形"> | <img src="docs/images/widgets/8-lock-rectangular.png" width="188" alt="鎖定畫面・長方形"> | <img src="docs/images/widgets/8-lock-inline.png" width="256" alt="鎖定畫面・單行"> |
 
-圓形是 Claude 5 小時額度圓環；長方形多了即時倒數與每週額度；單行是一句話摘要。
+選主腳本「AI Token 用量」（或只有 Claude 時）會依現有工具顯示各家摘要；改選「AI Token 用量・Claude／Codex／Antigravity」則只顯示對應工具的額度與用量：
+圓形顯示最高用量或指定工具的 5 小時圓環，長方形列出各家 5 小時與每週百分比及倒數（單一工具時帶進度條），單行是一句話摘要。
 iOS 會依鎖定畫面配色自動上色，所以實際顏色跟著你的桌布。加法：長按鎖定畫面 → 自訂 → 鎖定畫面 → 點小工具區 → Scriptable →
-選樣式 → 點它選「AI Token 用量」。鎖定畫面不分頁面。
+選樣式 → 點它選「AI Token 用量」或「AI Token 用量・Claude／Codex／Antigravity」。
 
 ### Siri 語音摘要
 
-「捷徑」App 新增捷徑：動作加 Scriptable 的「Run Script」選「AI Token 用量」，捷徑取名「Claude 狀態」或「AI 狀態」。
-之後對 Siri 說該捷徑名稱，Siri 會直接念出 Claude 目前的額度與今天用量（不必再加「朗讀文字」動作）：
+「捷徑」App 新增捷徑：動作加 Scriptable 的「Run Script」選「AI Token 用量」，捷徑取名「AI 狀態」或「Claude 狀態」。
+之後對 Siri 說該捷徑名稱，Siri 會念出目前各家的額度（若在 Parameter 指定 `Claude`、`Codex` 或 `Antigravity` 則只念該工具，不必再加「朗讀文字」動作）：
 
-> Claude 狀態：5 小時用了百分之42，1 小時 21 分後重置；每週用了百分之31；今天用了 169萬 token。
+> AI 狀態：Claude 5 小時用了百分之42，1 小時 41 分後重置，每週用了百分之31；ChatGPT 5 小時用了百分之23，每週用了百分之58；Antigravity Gemini 5 小時用了百分之35，每週用了百分之12。
 
 ### 設定頁（在 Scriptable 裡執行腳本）
 
@@ -171,10 +172,10 @@ iOS 會依鎖定畫面配色自動上色，所以實際顏色跟著你的桌布�
 
 | 區塊 | 選項 |
 | --- | --- |
-| 預覽 | 每頁各有「小／中／大」三個按鈕，點了直接預覽該尺寸；鎖定畫面長方形／圓形 |
-| 通知 | **額度重置時通知**（Claude 5 小時與每週額度回滿的那一刻，事先排好、時間準）、**5 小時額度用到門檻時通知**（70／80／90%，每個區段一次）、送一則測試通知 |
+| 預覽 | 每頁各有「小／中／大」三個按鈕，點了直接預覽該尺寸；鎖定畫面長方形／圓形可切換「各家／Claude／Codex／Agy」 |
+| 通知 | **額度重置時通知**（各家 5 小時與每週額度回滿的那一刻，事先排好、時間準）、**5 小時額度用到門檻時通知**（70／80／90%，各家每個區段一次）、送一則測試通知 |
 | 外觀 | **主題**：預設／暖橘漸層／夜空；**透明背景**（顯示桌布，iOS 27.2 以上）；**點標題列重新整理 ↻**（點小工具最上面那一列就地重畫，不必打開 Scriptable；iOS 17 以上，預設開）；**Claude 費用頁方案**：$20／$100／$200（預設 $100）；**Antigravity 費用頁方案**：$20／$250（Google AI Pro $20／AI Ultra $250，預設 $20） |
-| 提醒事項與行事曆 | 每週額度用到門檻時建一則提醒事項、把每週額度重置時間寫進行事曆（第一次會詢問權限） |
+| 提醒事項與行事曆 | 各家每週額度用到門檻時建一則提醒事項、把各家每週額度重置時間寫進行事曆（第一次會詢問權限） |
 | 版本 | 自動檢查新版（每 12 小時讀一次 GitHub 上的 `VERSION`，不傳出任何資料）；有新版時小工具底部會提示，設定頁可一鍵更新 |
 
 | 夜空 | 暖橘漸層 |
@@ -229,6 +230,18 @@ launchctl kickstart -k gui/$(id -u)/ai-usage-widget.export
 > 注意：`ai-usage.json` 只能由背景服務寫。從終端機直接執行 `ai-usage-widget export` 寫 iCloud 的檔案，
 > 之後背景服務可能永遠卡在開檔（macOS 對 iCloud 檔案的限制）。要手動測試請加
 > `USAGE_WIDGET_DIR=/tmp/某個資料夾` 寫到別處。
+
+### 終端機直接看狀態（`status`）
+
+安裝後可直接用執行檔唯讀查看目前 iCloud 的 `ai-usage.json`（不觸發 CLI 查詢也不改寫資料）：
+
+```bash
+~/.ai-usage-widget/ai-usage-widget status             # 各家額度進度條、重置倒數、速度推估與 30 天用量／估價
+~/.ai-usage-widget/ai-usage-widget status --compact   # 單行摘要，適合 tmux 或 shell 提示列
+~/.ai-usage-widget/ai-usage-widget status --json      # 輸出結構化 JSON（含即時有效百分比與速度推估）
+```
+
+可選傳入自訂 JSON 路徑，或設 `USAGE_WIDGET_DIR` 覆寫來源資料夾；`NO_COLOR=1` 可關閉 ANSI 色彩。
 
 ## 從舊版 `claude-usage-widget` 升級
 
