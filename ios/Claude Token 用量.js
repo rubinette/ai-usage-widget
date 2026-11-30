@@ -3,7 +3,7 @@
 // icon-color: deep-brown; icon-glyph: chart-bar;
 // Claude token 用量小工具。資料來自 Mac 上 ~/.claude/token-usage/claude-usage-widget export
 // 寫到 iCloud Drive 的 claude-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、狀態、寵物、額度、各家、日曆、洞察、速度、費用）。
+// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、狀態、寵物、額度、各家、Codex、日曆、洞察、速度、費用）。
 
 const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "claude-usage.json");
@@ -26,7 +26,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.1";
+const VERSION = "2026.11.30.2";
 const REPO = "rubinette/claude-usage-widget";  // a fork of zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-state.json");
@@ -195,10 +195,10 @@ function addImg(stack, img, w, h) {
 }
 
 // Header: ✻ title ……… 3 分鐘前（orange after 90 minutes）
-function header(w, d, title) {
+function header(w, d, title, color = C.actual) {
   const h = w.addStack();
   h.centerAlignContent();
-  sym(h, "sparkle", S(12, 14), C.actual, "✻");
+  sym(h, "sparkle", S(12, 14), color, "✻");
   h.addSpacer(4);
   label(h, title, S(12, 14), C.text, "bold");
   h.addSpacer();
@@ -1155,8 +1155,82 @@ function othersPage(w, d, family) {
   if (top) label(w, "最滿 " + (top.pool.models || top.pool.name) + " " + top.x.label + "・" + poolReset(top.x), 9, C.dim);
 }
 
+// ---- Codex：tokens per day, from the Codex account's own statistics ----
+// The server's newest day lags a day or two, so the page says 「統計到 11/28」 and never 「今天」.
+const CODEX = "#9a7fe0";  // not Claude's orange, nor the green / amber / red that mean limit levels
+function codexPage(w, d, family) {
+  const title = family === "small" ? "Codex" : "Codex 用量";
+  if (d.codex === undefined) return oldData(w, title, d);
+  const x = d.codex, cw = contentWidth(family), color = new Color(CODEX);
+  header(w, d, title, color);
+  if (!x || !x.daily.length) {
+    w.addSpacer(8);
+    label(w, x ? "還沒有 Codex 用量" : "讀不到 Codex 用量", 13, C.text, "bold");
+    label(w, x ? "Codex 還沒有每天的統計，用過一兩天後就會出現。"
+      : "這台 Mac 沒找到 Codex，或讀不到它的用量。裝好 Codex CLI 並登入後，下一次匯出就會出現。", 10, C.dim).lineLimit = 4;
+    w.addSpacer();
+    return;
+  }
+  const last = x.daily.slice(-30), total = a => a.reduce((s, v) => s + v[1], 0);
+  // Days run from 1 M to 140 M tokens; on a linear scale one big day flattens the rest, so bars use the square root.
+  const heights = last.map(v => Math.sqrt(v[1]));
+  const l30 = total(last), vs = change(l30, total(x.daily.slice(-60, -30)));
+  const versus = vs ? "比前 30 天 " + vs : "前 30 天沒用";
+  const through = "統計到 " + md(last[last.length - 1][0]);
+  const known = (n, f) => n == null ? "–" : f(n);  // summary fields are null when the server leaves them out
+  const days = n => known(n, v => v + " 天");
+  // ChatGPT's limits are the ones Codex spends, so they take the place of Claude's limits line.
+  const gpt = (d.others || []).find(o => o.name === "ChatGPT");
+  const gptLimits = gpt ? windows({ limits: gpt.limits || [] }).filter(Boolean) : [];
+  if (family === "small") {
+    w.addSpacer(6);
+    label(w, "近 30 天", 10, color, "bold");
+    label(w, fmt(l30), 26, C.text, "round");
+    label(w, versus, 9, C.dim);
+    w.addSpacer();
+    addImg(w, bars(heights, color, cw, 22), cw, 22);
+    w.addSpacer(6);
+    label(w, through + "・連續 " + days(x.streak), 9, C.dim);
+    return;
+  }
+  w.addSpacer(S(6, 10));
+  tiles(w, [
+    ["近 30 天", fmt(l30), versus, color],
+    ["累計", known(x.lifetime, fmt), "單日最高 " + known(x.peak, fmt), color],
+    ["連續", days(x.streak), "最長 " + days(x.best_streak), color],
+  ], cw);
+  const n = last.length - 1, chart = h => addImg(w, labeledBars(heights, color, cw, h,
+    [0, n >> 1, n].map(i => [i, md(last[i][0])])), cw, h + 12);
+  const footer = size => {
+    const r = w.addStack();
+    r.centerAlignContent();
+    label(r, through, size, C.dim);
+    gptLimits.forEach((y, i) => {
+      label(r, (i ? "｜" : "・ChatGPT ") + y.label + " ", size, C.dim);
+      label(r, limitPct(y) + "%", size, limitColor(limitPct(y)), "bold");
+    });
+  };
+  if (family === "medium") {
+    w.addSpacer(6);
+    chart(26);
+    w.addSpacer(3);
+    footer(10);
+    w.addSpacer();
+    return;
+  }
+  w.addSpacer(12);
+  label(w, "每日用量", 12, C.dim, "bold");
+  w.addSpacer(6);
+  chart(50);
+  w.addSpacer();
+  const img = calendarGrid(x.daily, 26, cw, 2, true, CODEX);
+  addImg(w, img, cw, img.size.height);
+  w.addSpacer();
+  footer(11);
+}
+
 // ---- 日曆：半年熱力圖 ----
-function calendarGrid(cal, weeks, width, gap, showMonths) {
+function calendarGrid(cal, weeks, width, gap, showMonths, hex = "#d97757") {
   const cell = (width - gap * (weeks - 1)) / weeks;
   const top = showMonths ? 13 : 0;
   const dc = newImage(width, top + cell * 7 + gap * 6);
@@ -1181,7 +1255,7 @@ function calendarGrid(cal, weeks, width, gap, showMonths) {
       const p = new Path();
       p.addRoundedRect(new Rect(col * (cell + gap), top + row * (cell + gap), cell, cell), cell * 0.22, cell * 0.22);
       dc.addPath(p);
-      dc.setFillColor(a ? new Color("#d97757", a) : C.track);
+      dc.setFillColor(a ? new Color(hex, a) : C.track);
       dc.fillPath();
       if (showMonths && row === 0 && t.getMonth() !== lastMonth) {
         if (col > 0 && col < weeks - 1) dc.drawText((t.getMonth() + 1) + "月", new Point(col * (cell + gap), 0));
@@ -1731,7 +1805,7 @@ async function settingsPage(data) {
 }
 
 // ---------- 主程式 ----------
-const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["狀態", statusPage], ["寵物", petPage], ["額度", limitsPage], ["各家", othersPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
+const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["狀態", statusPage], ["寵物", petPage], ["額度", limitsPage], ["各家", othersPage], ["Codex", codexPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
 // Page copies made by the Mac are named "Claude Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
 const MAIN_SCRIPT = "Claude Token 用量";
@@ -1747,7 +1821,8 @@ function pickPage(param) {
   if (p.includes("速度") || p.includes("speed")) return speedPage;
   if (p.includes("洞察") || p.includes("insight")) return insightPage;
   if (p.includes("日曆") || p.includes("calendar")) return calendarPage;
-  if (["各家", "chatgpt", "codex", "antigravity", "gemini"].some(k => p.includes(k))) return othersPage;
+  if (p.includes("codex")) return codexPage;
+  if (["各家", "chatgpt", "antigravity", "gemini"].some(k => p.includes(k))) return othersPage;
   if (p.includes("額度") || p.includes("limit")) return limitsPage;
   if (p.includes("寵物") || p.includes("小克") || p.includes("pet")) return petPage;
   if (p.includes("狀態") || p.includes("status")) return statusPage;
