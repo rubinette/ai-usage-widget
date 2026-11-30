@@ -233,12 +233,13 @@ launchctl kickstart -k gui/$(id -u)/ai-usage-widget.export
 
 ### 終端機直接看狀態（`status`）
 
-安裝後可直接用執行檔唯讀查看目前 iCloud 的 `ai-usage.json`（不觸發 CLI 查詢也不改寫資料）：
+安裝時若 `~/.local/bin` 存在會建立捷徑 `~/.local/bin/ai-usage-widget`（或直接執行 `~/.ai-usage-widget/ai-usage-widget`），唯讀查看目前 iCloud 的 `ai-usage.json`（不觸發 CLI 查詢也不改寫資料）：
 
 ```bash
-~/.ai-usage-widget/ai-usage-widget status             # 各家額度進度條、重置倒數、速度推估與 30 天用量／估價
-~/.ai-usage-widget/ai-usage-widget status --compact   # 單行摘要，適合 tmux 或 shell 提示列
-~/.ai-usage-widget/ai-usage-widget status --json      # 輸出結構化 JSON（含即時有效百分比與速度推估）
+ai-usage-widget status             # 各家額度進度條、重置倒數、速度推估與 30 天用量／估價（含合計）
+ai-usage-widget status --compact   # 單行摘要，適合 tmux 或 shell 提示列
+ai-usage-widget status --json      # 輸出結構化 JSON（含即時有效百分比、速度推估與合計費用）
+ai-usage-widget status -p claude   # 只看指定工具（claude／codex／antigravity）
 ```
 
 可選傳入自訂 JSON 路徑，或設 `USAGE_WIDGET_DIR` 覆寫來源資料夾；`NO_COLOR=1` 可關閉 ANSI 色彩。
@@ -277,11 +278,11 @@ launchctl kickstart -k gui/$(id -u)/ai-usage-widget.export
   cd tools/preview && python3 -m http.server 8765
   ```
 
-  用瀏覽器開 `http://127.0.0.1:8765/?data=sample.json`（示範資料），預設畫各家、Claude、Claude 額度、Claude 費用、Codex、Codex 額度、Antigravity、Antigravity 額度、Antigravity 費用 9 頁 × 3 尺寸（加 `&lock=1` 看鎖定畫面）；
+  用瀏覽器開 `http://127.0.0.1:8765/?data=sample.json`（示範資料），預設畫各家、Claude、Claude 額度、Claude 費用、Codex、Codex 額度、Antigravity、Antigravity 額度、Antigravity 費用 9 頁 × 3 尺寸（加 `&lock=1` 看鎖定畫面，`&dark=1` 看深色模式）；
   `&pages=Claude 額度,Claude 費用` 只看指定頁（空字串是主腳本的各家頁）；`&pages=Claude&only=small&shot=1` 只畫一個小工具（README 的圖就是這樣截的）。想看自己的資料，把 iCloud 的 `ai-usage.json` 複製到 `tools/preview/`，網址拿掉 `?data=sample.json`。
   內容比小工具寬或高的會標紅框。預覽器的尺寸預設是在 402pt 寬的 iPhone 量的（中、大 360pt 寬，大尺寸 359pt 高），
   加 `&screen=393x852` 換成其他 iPhone（尺寸取自 Apple 的規格表）；
-  實機字寬會略有差異，最後以手機為準。
+  實機字寬會略有差異，最後以手機為準。也可用 `node tools/verify_preview.mjs` 一次跑無頭 Chrome 溢出檢查（加 `--shots` 重截鎖定畫面模擬圖）。
 - 改完把 `.js` 覆蓋到 iCloud 的 Scriptable 資料夾（或貼進 Scriptable），在 Scriptable 裡執行一次即生效。
 
 ## 資料與隱私

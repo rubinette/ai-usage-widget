@@ -291,3 +291,63 @@ func TestSkipPages(t *testing.T) {
 		t.Errorf("widget folder = %q, want %q", got, want)
 	}
 }
+
+func TestClaudeLast30CostLedgerFallback(t *testing.T) {
+	now := othersNow(t)
+	tmp := t.TempDir()
+	e := env{now: now, home: filepath.Join(tmp, "home"), state: filepath.Join(tmp, "state"), widget: filepath.Join(tmp, "widget"), days: 90}
+	proj := filepath.Join(e.home, ".claude/projects/proj-a")
+	bin := filepath.Join(e.home, ".local/bin")
+	for _, d := range []string{proj, bin, e.state, e.widget} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"claude", "codex", "agy"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", e.home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+
+	line := `{"type":"assistant","timestamp":"2026-11-29T08:00:00Z","requestId":"req-1","message":{"id":"msg-1","model":"claude-sonnet-4-6","usage":{"input_tokens":1000000,"output_tokens":500000,"cache_creation_input_tokens":0,"cache_read_input_tokens":2000000}}}` + "\n"
+	if err := os.WriteFile(filepath.Join(proj, "session.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := export(e); err != nil {
+		t.Fatal(err)
+	}
+	readSum := func() summary {
+		b := read(t, filepath.Join(e.widget, "ai-usage.json"))
+		var s summary
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := readSum()
+	// 1M * $3 + 0.5M * $15 + 2M * $0.3 = $11.10; nocache = 3M * $3 + 0.5M * $15 = $16.50
+	if first.CostUSD != 11.1 || first.CostNoCacheUSD != 16.5 {
+		t.Fatalf("first CostUSD=%v CostNoCacheUSD=%v, want 11.1, 16.5", first.CostUSD, first.CostNoCacheUSD)
+	}
+
+	// Remove all Claude transcripts and re-run export: ledger fallback keeps last-30d costs.
+	if err := os.RemoveAll(filepath.Join(e.home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	if err := export(e); err != nil {
+		t.Fatal(err)
+	}
+	after := readSum()
+	if after.CostUSD != 11.1 || after.CostNoCacheUSD != 16.5 {
+		t.Fatalf("after cleanup CostUSD=%v CostNoCacheUSD=%v, want 11.1, 16.5", after.CostUSD, after.CostNoCacheUSD)
+	}
+	if len(after.Costs.Models) != 1 || after.Costs.Models[0][0] != "claude-sonnet-4-6" || after.Costs.Models[0][1] != 11.1 {
+		t.Fatalf("after cleanup Costs.Models = %+v", after.Costs.Models)
+	}
+	if after.Costs.Daily[28][1] != 11.1 {
+		t.Fatalf("after cleanup Costs.Daily[28] = %+v, want [2026-11-29 11.1]", after.Costs.Daily[28])
+	}
+}

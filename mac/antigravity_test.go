@@ -369,3 +369,40 @@ func TestCheckAntigravityOutput(t *testing.T) {
 		t.Fatalf("populated: code=%d out=%q", code, out)
 	}
 }
+
+func TestCheckPriceErrors(t *testing.T) {
+	now := othersNow(t)
+	runCheck := func(body string) (int, string) {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), "ai-usage.json")
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdout
+		r, w, _ := os.Pipe()
+		os.Stdout = w
+		code := check(p, now)
+		w.Close()
+		os.Stdout = old
+		out, _ := io.ReadAll(r)
+		return code, string(out)
+	}
+
+	withErr := `{"generated":"2026-11-30T15:00:00+08:00","last30":{"replies":1},"costs":{"prices":{"source":"official","error":"curl timeout"}},"limits":[],"others":[],"antigravity":{"daily":[],"costs":{"prices":{"source":"builtin","error":"the pricing table could not be read (0 models)"}}}}`
+	code, out := runCheck(withErr)
+	if code != 0 {
+		t.Fatalf("code=%d, want 0", code)
+	}
+	if !strings.Contains(out, "[--] Claude 牌價更新失敗（目前使用 上次快取）：curl timeout") {
+		t.Fatalf("missing Claude price error warning in:\n%s", out)
+	}
+	if !strings.Contains(out, "[--] Antigravity 牌價更新失敗（目前使用 內建牌價）：the pricing table could not be read (0 models)") {
+		t.Fatalf("missing Antigravity price error warning in:\n%s", out)
+	}
+
+	noErr := `{"generated":"2026-11-30T15:00:00+08:00","last30":{"replies":1},"costs":{"prices":{"source":"official","error":null}},"limits":[],"others":[]}`
+	code, out = runCheck(noErr)
+	if code != 0 || strings.Contains(out, "牌價更新失敗") {
+		t.Fatalf("unexpected price warning: code=%d out=%q", code, out)
+	}
+}

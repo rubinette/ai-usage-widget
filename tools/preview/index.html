@@ -21,9 +21,12 @@
 </style>
 <div class="grid" id="grid"></div>
 <script type="module">
-// ?screen=393x852 previews another iPhone. Widget sizes [small, medium width, medium height, large height] come
-// from Apple's HIG; the 402 pt iPhone (the default) was measured on a device.
-const SCREEN = new URLSearchParams(location.search).get("screen") || "402x874";
+// ?screen=393x852&dark=1 previews another iPhone or dark mode. Widget sizes [small, medium width, medium height, large height]
+// come from Apple's HIG; the 402 pt iPhone (the default) was measured on a device.
+const Q = new URLSearchParams(location.search);
+const SCREEN = Q.get("screen") || "402x874";
+const DARK = !!Q.get("dark");
+if (DARK && !Q.get("shot")) document.body.style.background = "#262422";
 const PHONES = { "320x568": [141, 292, 141, 311], "375x667": [148, 321, 148, 324], "375x812": [155, 329, 155, 345],
   "390x844": [158, 338, 158, 354], "393x852": [158, 338, 158, 354], "402x874": [169, 360, 169, 359],
   "414x736": [159, 348, 157, 357], "414x896": [169, 360, 169, 379], "430x932": [170, 364, 170, 382],
@@ -34,7 +37,7 @@ const SIZES = { small: [SMALL, SMALL], medium: [MW, MH], large: [MW, LH],
   accessoryCircular: [72, 72], accessoryRectangular: [172, 76], accessoryInline: [240, 22] };  // measured on the iPhone (402 pt wide)
 const hex = (h, a) => { h = h.replace("#", ""); const n = parseInt(h, 16);
   return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a ?? 1})`; };
-class Color { constructor(h, a) { this.css = hex(h, a); } static dynamic(l) { return l; }
+class Color { constructor(h, a) { this.css = hex(h, a); } static dynamic(l, d) { return DARK && d ? d : l; }
   static white() { return new Color("#ffffff"); } static gray() { return new Color("#8e8e93"); } static black() { return new Color("#000000"); } }
 const Font = { systemFont: s => ({ s, w: 400 }), boldSystemFont: s => ({ s, w: 700 }), mediumSystemFont: s => ({ s, w: 500 }),
   semiboldSystemFont: s => ({ s, w: 600 }), heavySystemFont: s => ({ s, w: 800 }), roundedSystemFont: s => ({ s, w: 400, r: 1 }),
@@ -149,14 +152,13 @@ const src = await (await fetch("w.js?" + Date.now())).text();
 const data = await (await fetch(new URLSearchParams(location.search).get("data") || "ai-usage.json")).text();
 window.FileManager = { iCloud: () => ({ documentsDirectory: () => "/d", joinPath: (a, b) => a + "/" + b, fileExists: () => true,
     downloadFileFromiCloud: async () => {},
-    // &theme=night|warm&transparent=1 previews the settings; anything else reads the usage data.
-    readString: p => p.endsWith("settings.json") ? JSON.stringify({ theme: new URLSearchParams(location.search).get("theme") || "default",
-      transparent: !!new URLSearchParams(location.search).get("transparent") }) : p.endsWith("state.json") ? "{}" : data }),
+    // &theme=night|warm&transparent=1&dark=1 previews the settings; anything else reads the usage data.
+    readString: p => p.endsWith("settings.json") ? JSON.stringify({ theme: Q.get("theme") || "default",
+      transparent: !!Q.get("transparent") }) : p.endsWith("state.json") ? "{}" : data }),
   local: () => ({ cacheDirectory: () => "/c", joinPath: (a, b) => a + "/" + b, fileExists: () => false, readString: () => null, writeString() {} }) };
 window.Device = { screenSize: () => new Size(...SCREEN.split("x").map(Number)), isPad: () => false, isPhone: () => true };
 window.Script = { name: () => "AI Token 用量", setWidget(w) { window.__w = w; }, complete() {} };
 const blob = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
-const Q = new URLSearchParams(location.search);
 const pages = (Q.get("pages") ?? (Q.get("lock") ? ",Claude,Codex,Antigravity" : ",Claude,Claude 額度,Claude 費用,Codex,Codex 額度,Antigravity,Antigravity 額度,Antigravity 費用")).split(",");
 // ?only=small|medium|large&shot=1: one widget, no caption (for README images).
 const fams = Q.get("only") ? [Q.get("only")] : Q.get("lock") ? ["accessoryCircular", "accessoryRectangular", "accessoryInline"]

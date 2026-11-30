@@ -79,6 +79,7 @@ func export(e env) error {
 			others, codex = otherPlans(e)
 		}()
 		wg.Wait()
+		limits, others, codex = applyLastGood(e, limits, others, codex)
 		sum.Limits = limits
 		sum.Others = others
 		sum.Codex = codex
@@ -151,6 +152,11 @@ func (c *counts) tokens() int64 { return c[0] + c[1] + c[2] + c[3] }
 
 type replyKey struct{ id, request string }
 
+type claudeRowCost struct {
+	tokens            int64
+	cost, costNoCache float64
+}
+
 // scan is everything counted from the transcripts: ledger rows for the last env.days days, and the widget's details
 // for the last 30.
 type scan struct {
@@ -158,12 +164,10 @@ type scan struct {
 	since, start30 time.Time
 	prices         prices
 
-	rows              ordered[rowKey, counts]
-	seen              map[replyKey]bool
-	cost, costNoCache float64 // API-price estimate, and the same if every cached token were plain input
-	costDay           map[string]float64
-	costModel         ordered[string, float64]
-	write1h, write5m  int64
+	rows             ordered[rowKey, counts]
+	seen             map[replyKey]bool
+	rowCosts         map[rowKey]*claudeRowCost // per-reply cost within last 30d; falls back to ledger if transcripts are gone
+	write1h, write5m int64
 }
 
 func newScan(e env, p prices) *scan {
@@ -172,7 +176,7 @@ func newScan(e env, p prices) *scan {
 		return time.Date(y, m, d-n, 0, 0, 0, 0, time.Local)
 	}
 	return &scan{root: filepath.Join(e.home, ".claude/projects"), since: day(e.days), start30: day(29), prices: p,
-		seen: map[replyKey]bool{}, costDay: map[string]float64{}}
+		seen: map[replyKey]bool{}, rowCosts: map[rowKey]*claudeRowCost{}}
 }
 
 // transcripts lists root/**/*.jsonl: each directory's files, then its subdirectories, depth first, in name order, so
@@ -326,10 +330,16 @@ func (s *scan) line(ln []byte) {
 	w1h := u.CacheCreation.Write1h
 	w5m := max(0, v[2]-w1h)
 	c := (float64(v[0])*pr[0] + float64(v[1])*pr[4] + float64(w5m)*pr[1] + float64(w1h)*pr[2] + float64(v[3])*pr[3]) / 1e6
-	s.cost += c
-	s.costDay[day] += c
-	*s.costModel.at(model) += c
-	s.costNoCache += (float64(v[0]+v[2]+v[3])*pr[0] + float64(v[1])*pr[4]) / 1e6
+	cn := (float64(v[0]+v[2]+v[3])*pr[0] + float64(v[1])*pr[4]) / 1e6
+	k := rowKey{day, model, "CLI"}
+	sc := s.rowCosts[k]
+	if sc == nil {
+		sc = &claudeRowCost{}
+		s.rowCosts[k] = sc
+	}
+	sc.tokens += v[0] + v[1] + v[2] + v[3]
+	sc.cost += c
+	sc.costNoCache += cn
 }
 
 var ledgerHeader = []string{"date", "model", "app", "input", "output", "cache_write", "cache_read", "replies"}

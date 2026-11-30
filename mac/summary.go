@@ -109,8 +109,7 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 	d := func(n int) string { return dayAgo(e.now, n) }
 	total := func(lo, hi string) totals { return rangeTotals(&s.rows, lo, hi) }
 	sum := summary{Generated: e.now.Format(secondsLayout), Range: [2]string{d(29), d(0)},
-		Last30: total(d(29), d(0)), Prev30: total(d(59), d(30)), Today: total(d(0), d(0)),
-		CostUSD: round(s.cost, 2), CostNoCacheUSD: round(s.costNoCache, 2)}
+		Last30: total(d(29), d(0)), Prev30: total(d(59), d(30)), Today: total(d(0), d(0))}
 	for n := 29; n >= 0; n-- {
 		x := total(d(n), d(n))
 		sum.Daily = append(sum.Daily, dayUse{d(n), x.Actual, x.Cache})
@@ -135,8 +134,8 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 	sum.Calendar = calendarSeries(e.now, perDay)
 	sum.BestStreak = bestStreak(perDay)
 
-	// Monthly API-price estimate from the ledger (it outlives the transcripts). The ledger does not split cache writes
-	// by TTL, so they are priced with the last 30 days' share of 1-hour writes.
+	// API-price estimate: prefer exact per-reply pricing from scanned transcripts (preserving Haiku long-prompt
+	// tiers and 5m/1h write TTLs), and fall back to the ledger for days whose transcripts were cleaned up.
 	share1h := 0.0
 	if s.write1h+s.write5m > 0 {
 		share1h = float64(s.write1h) / float64(s.write1h+s.write5m)
@@ -146,26 +145,49 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 		days map[string]bool
 	}
 	months := map[string]*month{}
+	costDay := map[string]float64{}
+	var costModel ordered[string, float64]
+	var cost30, costNoCache30 float64
+	min30, max0 := d(29), d(0)
 	for _, k := range s.rows.keys {
-		pr, ok := s.prices.base[k.model]
-		if !ok {
-			continue
+		r := s.rows.m[k]
+		pr, hasPrice := s.prices.base[k.model]
+		if hasPrice {
+			ym := k.day[:min(7, len(k.day))]
+			m := months[ym]
+			if m == nil {
+				m = &month{days: map[string]bool{}}
+				months[ym] = m
+			}
+			m.usd += (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*(pr[1]*(1-share1h)+pr[2]*share1h) + float64(r[3])*pr[3]) / 1e6
+			m.days[k.day] = true
 		}
-		r, ym := s.rows.m[k], k.day[:min(7, len(k.day))]
-		m := months[ym]
-		if m == nil {
-			m = &month{days: map[string]bool{}}
-			months[ym] = m
+		if k.day >= min30 && k.day <= max0 {
+			var c, cn float64
+			var priced bool
+			if sc := s.rowCosts[k]; sc != nil && sc.tokens == r.tokens() {
+				c, cn, priced = sc.cost, sc.costNoCache, true
+			} else if hasPrice {
+				c = (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*(pr[1]*(1-share1h)+pr[2]*share1h) + float64(r[3])*pr[3]) / 1e6
+				cn = (float64(r[0]+r[2]+r[3])*pr[0] + float64(r[1])*pr[4]) / 1e6
+				priced = true
+			}
+			if priced {
+				cost30 += c
+				costNoCache30 += cn
+				costDay[k.day] += c
+				*costModel.at(k.model) += c
+			}
 		}
-		m.usd += (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*(pr[1]*(1-share1h)+pr[2]*share1h) + float64(r[3])*pr[3]) / 1e6
-		m.days[k.day] = true
 	}
+	sum.CostUSD = round(cost30, 2)
+	sum.CostNoCacheUSD = round(costNoCache30, 2)
 	sum.Costs = costs{Daily: [][2]any{}, Models: [][2]any{}, Months: [][3]any{}, Prices: meta}
 	for _, x := range sum.Daily {
-		sum.Costs.Daily = append(sum.Costs.Daily, [2]any{x.Date, round(s.costDay[x.Date], 2)})
+		sum.Costs.Daily = append(sum.Costs.Daily, [2]any{x.Date, round(costDay[x.Date], 2)})
 	}
-	for _, m := range s.costModel.top(5, func(v *float64) float64 { return *v }) {
-		sum.Costs.Models = append(sum.Costs.Models, [2]any{m, round(*s.costModel.m[m], 2)})
+	for _, m := range costModel.top(5, func(v *float64) float64 { return *v }) {
+		sum.Costs.Models = append(sum.Costs.Models, [2]any{m, round(*costModel.m[m], 2)})
 	}
 	keys := slices.Sorted(maps.Keys(months))
 	for _, k := range keys[max(0, len(keys)-6):] {

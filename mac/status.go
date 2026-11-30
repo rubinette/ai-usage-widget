@@ -49,11 +49,41 @@ type statusJSONUsage struct {
 }
 
 type statusJSONReport struct {
-	Generated  string            `json:"generated"`
-	AgeMinutes int               `json:"age_minutes"`
-	Stale      bool              `json:"stale"`
-	Pools      []statusJSONPool  `json:"pools"`
-	Usage      []statusJSONUsage `json:"usage"`
+	Generated          string            `json:"generated"`
+	AgeMinutes         int               `json:"age_minutes"`
+	Stale              bool              `json:"stale"`
+	Pools              []statusJSONPool  `json:"pools"`
+	Usage              []statusJSONUsage `json:"usage"`
+	TotalCostUSD       *float64          `json:"total_cost_usd,omitempty"`
+	TotalCacheSavedUSD *float64          `json:"total_cache_saved_usd,omitempty"`
+}
+
+func normalizeProvider(s string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "claude":
+		return "claude", true
+	case "codex", "chatgpt":
+		return "codex", true
+	case "antigravity", "agy":
+		return "antigravity", true
+	default:
+		return "", false
+	}
+}
+
+func matchPool(p statusPool, provider string) bool {
+	switch provider {
+	case "":
+		return true
+	case "claude":
+		return p.Name == "Claude"
+	case "codex":
+		return p.Name == "ChatGPT"
+	case "antigravity":
+		return p.Name == "Antigravity"
+	default:
+		return false
+	}
 }
 
 func runStatus(args []string, now time.Time) int {
@@ -62,19 +92,42 @@ func runStatus(args []string, now time.Time) int {
 
 func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 	var compact, asJSON bool
+	var provider string
 	var positional []string
 	endFlags := false
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if !endFlags && a == "--" {
 			endFlags = true
 			continue
 		}
 		if !endFlags && strings.HasPrefix(a, "-") && a != "-" {
+			if val, ok := strings.CutPrefix(a, "--provider="); ok {
+				norm, valid := normalizeProvider(val)
+				if !valid {
+					fmt.Fprintf(stderr, "status: unknown provider %q (want claude, codex, or antigravity)\n%s", val, usageText)
+					return 2
+				}
+				provider = norm
+				continue
+			}
 			switch a {
 			case "-c", "--compact":
 				compact = true
 			case "--json":
 				asJSON = true
+			case "-p", "--provider":
+				if i+1 >= len(args) {
+					fmt.Fprintf(stderr, "status: missing value for %s\n%s", a, usageText)
+					return 2
+				}
+				i++
+				norm, valid := normalizeProvider(args[i])
+				if !valid {
+					fmt.Fprintf(stderr, "status: unknown provider %q (want claude, codex, or antigravity)\n%s", args[i], usageText)
+					return 2
+				}
+				provider = norm
 			case "-h", "--help":
 				fmt.Fprint(stdout, usageText)
 				return 0
@@ -126,7 +179,7 @@ func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 		enc := json.NewEncoder(stdout)
 		enc.SetEscapeHTML(false)
 		enc.SetIndent("", " ")
-		if err := enc.Encode(buildStatusJSON(d, now)); err != nil {
+		if err := enc.Encode(buildStatusJSON(d, now, provider)); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
@@ -139,7 +192,7 @@ func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 			useColor = true
 		}
 	}
-	fmt.Fprint(stdout, formatStatus(d, now, compact, useColor))
+	fmt.Fprint(stdout, formatStatus(d, now, provider, compact, useColor))
 	return 0
 }
 
@@ -293,7 +346,7 @@ func ageLabel(gen, now time.Time) (int, bool, string) {
 	}
 }
 
-func buildStatusJSON(d summary, now time.Time) statusJSONReport {
+func buildStatusJSON(d summary, now time.Time, provider string) statusJSONReport {
 	gen, _ := time.Parse(time.RFC3339, d.Generated)
 	mins, stale, _ := ageLabel(gen, now)
 	rep := statusJSONReport{
@@ -304,6 +357,9 @@ func buildStatusJSON(d summary, now time.Time) statusJSONReport {
 		Usage:      []statusJSONUsage{},
 	}
 	for _, p := range statusPools(d) {
+		if !matchPool(p, provider) {
+			continue
+		}
 		jp := statusJSONPool{Name: p.Name, Models: p.Models, Plan: p.Plan, Limits: []statusJSONLimit{}}
 		for _, x := range p.Limits {
 			jl := statusJSONLimit{
@@ -325,21 +381,23 @@ func buildStatusJSON(d summary, now time.Time) statusJSONReport {
 		}
 		rep.Pools = append(rep.Pools, jp)
 	}
-	claudeSaved := max(0.0, round(d.CostNoCacheUSD-d.CostUSD, 2))
-	claudeLife := d.Lifetime
-	claudeStreak := int64(d.Streak)
-	rep.Usage = append(rep.Usage, statusJSONUsage{
-		Provider:       "Claude",
-		Last30Tokens:   d.Last30.Total,
-		Last30Actual:   ptr(d.Last30.Actual),
-		LatestDate:     d.Range[1],
-		LatestTokens:   d.Today.Total,
-		LifetimeTokens: &claudeLife,
-		StreakDays:     &claudeStreak,
-		CostUSD:        ptr(d.CostUSD),
-		CacheSavedUSD:  ptr(claudeSaved),
-	})
-	if d.Codex != nil {
+	if provider == "" || provider == "claude" {
+		claudeSaved := max(0.0, round(d.CostNoCacheUSD-d.CostUSD, 2))
+		claudeLife := d.Lifetime
+		claudeStreak := int64(d.Streak)
+		rep.Usage = append(rep.Usage, statusJSONUsage{
+			Provider:       "Claude",
+			Last30Tokens:   d.Last30.Total,
+			Last30Actual:   ptr(d.Last30.Actual),
+			LatestDate:     d.Range[1],
+			LatestTokens:   d.Today.Total,
+			LifetimeTokens: &claudeLife,
+			StreakDays:     &claudeStreak,
+			CostUSD:        ptr(d.CostUSD),
+			CacheSavedUSD:  ptr(claudeSaved),
+		})
+	}
+	if d.Codex != nil && (provider == "" || provider == "codex") {
 		var last30 int64
 		var latestDate string
 		var latestTok int64
@@ -364,7 +422,7 @@ func buildStatusJSON(d summary, now time.Time) statusJSONReport {
 			StreakDays:     d.Codex.Streak,
 		})
 	}
-	if d.Antigravity != nil {
+	if d.Antigravity != nil && (provider == "" || provider == "antigravity") {
 		agySaved := max(0.0, round(d.Antigravity.CostNoCacheUSD-d.Antigravity.CostUSD, 2))
 		agyLife := d.Antigravity.Lifetime
 		agyStreak := int64(d.Antigravity.Streak)
@@ -380,10 +438,27 @@ func buildStatusJSON(d summary, now time.Time) statusJSONReport {
 			CacheSavedUSD:  ptr(agySaved),
 		})
 	}
+	if provider == "" {
+		var totalCost, totalSaved float64
+		hasCost := false
+		for _, u := range rep.Usage {
+			if u.CostUSD != nil {
+				totalCost += *u.CostUSD
+				hasCost = true
+			}
+			if u.CacheSavedUSD != nil {
+				totalSaved += *u.CacheSavedUSD
+			}
+		}
+		if hasCost {
+			rep.TotalCostUSD = ptr(round(totalCost, 2))
+			rep.TotalCacheSavedUSD = ptr(round(totalSaved, 2))
+		}
+	}
 	return rep
 }
 
-func formatStatus(d summary, now time.Time, compact, useColor bool) string {
+func formatStatus(d summary, now time.Time, provider string, compact, useColor bool) string {
 	paint := func(code, s string) string {
 		if !useColor || code == "" {
 			return s
@@ -407,6 +482,9 @@ func formatStatus(d summary, now time.Time, compact, useColor bool) string {
 	if compact {
 		var parts []string
 		for _, p := range statusPools(d) {
+			if !matchPool(p, provider) {
+				continue
+			}
 			ls := p.Limits
 			if p.Name == "Claude" {
 				var main []limit
@@ -446,7 +524,12 @@ func formatStatus(d summary, now time.Time, compact, useColor bool) string {
 	b.WriteString(paint("1", head) + "\n\n")
 
 	b.WriteString(paint("1", "方案額度") + "\n")
+	poolCount := 0
 	for _, p := range statusPools(d) {
+		if !matchPool(p, provider) {
+			continue
+		}
+		poolCount++
 		title := statusPoolHeading(p)
 		if len(p.Limits) == 0 {
 			fmt.Fprintf(&b, "  %-24s %s\n", title, paint("2", "這次沒讀到額度"))
@@ -467,15 +550,24 @@ func formatStatus(d summary, now time.Time, compact, useColor bool) string {
 			b.WriteString(line + "\n")
 		}
 	}
+	if poolCount == 0 {
+		fmt.Fprintf(&b, "  %s\n", paint("2", "目前沒有這個工具的額度資料"))
+	}
 
 	b.WriteString("\n" + paint("1", "用量與估價（近 30 天）") + "\n")
-	fmt.Fprintf(&b, "  %-14s %-10s（實際 %s）  今天 %-9s  累計 %-9s  連續 %d 天  估價 $%.0f（省 $%.0f）\n",
-		"Claude", largeCount(float64(d.Last30.Total)), largeCount(float64(d.Last30.Actual)),
-		largeCount(float64(d.Today.Total)), largeCount(float64(d.Lifetime)), d.Streak,
-		d.CostUSD, max(0.0, d.CostNoCacheUSD-d.CostUSD))
+	if provider == "" || provider == "claude" {
+		fmt.Fprintf(&b, "  %-14s %-10s（實際 %s）  今天 %-9s  累計 %-9s  連續 %d 天  估價 $%.0f（省 $%.0f）\n",
+			"Claude", largeCount(float64(d.Last30.Total)), largeCount(float64(d.Last30.Actual)),
+			largeCount(float64(d.Today.Total)), largeCount(float64(d.Lifetime)), d.Streak,
+			d.CostUSD, max(0.0, d.CostNoCacheUSD-d.CostUSD))
+	}
 
-	if d.Codex != nil {
-		if len(d.Codex.Daily) == 0 {
+	if provider == "" || provider == "codex" {
+		if d.Codex == nil {
+			if provider == "codex" {
+				fmt.Fprintf(&b, "  %-14s %s\n", "Codex", paint("2", "還沒有每日紀錄"))
+			}
+		} else if len(d.Codex.Daily) == 0 {
 			fmt.Fprintf(&b, "  %-14s %s\n", "Codex", paint("2", "還沒有每日紀錄"))
 		} else {
 			var last30 float64
@@ -506,8 +598,12 @@ func formatStatus(d summary, now time.Time, compact, useColor bool) string {
 		}
 	}
 
-	if d.Antigravity != nil {
-		if len(d.Antigravity.Daily) == 0 {
+	if provider == "" || provider == "antigravity" {
+		if d.Antigravity == nil {
+			if provider == "antigravity" {
+				fmt.Fprintf(&b, "  %-14s %s\n", "Antigravity", paint("2", "還沒有本機紀錄"))
+			}
+		} else if len(d.Antigravity.Daily) == 0 {
 			fmt.Fprintf(&b, "  %-14s %s\n", "Antigravity", paint("2", "還沒有本機紀錄"))
 		} else {
 			fmt.Fprintf(&b, "  %-14s %-10s（實際 %s）  今天 %-9s  累計 %-9s  連續 %d 天  估價 $%.0f（省 $%.0f）\n",
@@ -515,6 +611,12 @@ func formatStatus(d summary, now time.Time, compact, useColor bool) string {
 				largeCount(float64(d.Antigravity.Today.Total)), largeCount(float64(d.Antigravity.Lifetime)),
 				d.Antigravity.Streak, d.Antigravity.CostUSD, max(0.0, d.Antigravity.CostNoCacheUSD-d.Antigravity.CostUSD))
 		}
+	}
+
+	if provider == "" && d.Antigravity != nil && len(d.Antigravity.Daily) > 0 {
+		totalCost := d.CostUSD + d.Antigravity.CostUSD
+		totalSaved := max(0.0, d.CostNoCacheUSD-d.CostUSD) + max(0.0, d.Antigravity.CostNoCacheUSD-d.Antigravity.CostUSD)
+		fmt.Fprintf(&b, "  %-14s 近 30 天估價 $%.0f（省 $%.0f）\n", "合計", totalCost, totalSaved)
 	}
 
 	return b.String()

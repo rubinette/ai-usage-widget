@@ -17,6 +17,9 @@ func check(path string, now time.Time) int {
 		Last30    struct {
 			Replies int64 `json:"replies"`
 		} `json:"last30"`
+		Costs struct {
+			Prices priceMeta `json:"prices"`
+		} `json:"costs"`
 		Limits      []limit           `json:"limits"`
 		Others      []otherPlan       `json:"others"`
 		Codex       *codexUsage       `json:"codex"`
@@ -92,10 +95,23 @@ func check(path string, now time.Time) int {
 		fmt.Printf("[OK] Antigravity 用量：近 30 天 %s token（實際 %s，今天 %s）\n",
 			largeCount(float64(a.Last30.Total)), largeCount(float64(a.Last30.Actual)), largeCount(float64(a.Today.Total)))
 	}
+	if d.Costs.Prices.Error != nil && *d.Costs.Prices.Error != "" {
+		fmt.Printf("[--] Claude 牌價更新失敗（目前使用 %s）：%s\n", priceSourceLabel(d.Costs.Prices.Source), *d.Costs.Prices.Error)
+	}
+	if d.Antigravity != nil && d.Antigravity.Costs.Prices.Error != nil && *d.Antigravity.Costs.Prices.Error != "" {
+		fmt.Printf("[--] Antigravity 牌價更新失敗（目前使用 %s）：%s\n", priceSourceLabel(d.Antigravity.Costs.Prices.Source), *d.Antigravity.Costs.Prices.Error)
+	}
 	if age >= 12 {
 		return 1
 	}
 	return 0
+}
+
+func priceSourceLabel(src string) string {
+	if src == "official" {
+		return "上次快取"
+	}
+	return "內建牌價"
 }
 
 // largeCount writes n the way Chinese counts large numbers: "1.2 億", "226 萬".

@@ -147,9 +147,65 @@ func TestRunStatusOnSampleFixture(t *testing.T) {
 		t.Fatalf("sample status exit=%d stderr=%s", code, errBuf.String())
 	}
 	got := out.String()
-	for _, want := range []string{"Claude", "ChatGPT Plus", "Antigravity・Gemini", "Antigravity・Claude/GPT", "Codex", "Antigravity", "未使用"} {
+	for _, want := range []string{"Claude", "ChatGPT Plus", "Antigravity・Gemini", "Antigravity・Claude/GPT", "Codex", "Antigravity", "未使用", "合計", "近 30 天估價 $3685（省 $40583）"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("sample output missing %q\n%s", want, got)
 		}
+	}
+}
+
+func TestRunStatusProviderFiltersAndTotals(t *testing.T) {
+	sample := filepath.Join("..", "tools", "preview", "sample.json")
+	now, _ := time.Parse(time.RFC3339, "2026-11-27T01:25:00+08:00")
+
+	var out, errBuf bytes.Buffer
+	if code := runStatusTo([]string{"-p", "claude", "--compact", sample}, now, &out, &errBuf); code != 0 {
+		t.Fatalf("claude compact exit=%d stderr=%s", code, errBuf.String())
+	}
+	if got := strings.TrimSpace(out.String()); got != "Claude 42%/31%" {
+		t.Errorf("claude compact = %q, want %q", got, "Claude 42%/31%")
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := runStatusTo([]string{"--provider", "codex", sample}, now, &out, &errBuf); code != 0 {
+		t.Fatalf("codex full exit=%d stderr=%s", code, errBuf.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "ChatGPT Plus") || !strings.Contains(got, "Codex") || strings.Contains(got, "Claude") || strings.Contains(got, "合計") {
+		t.Errorf("unexpected codex filtered output:\n%s", got)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := runStatusTo([]string{"--provider=agy", "--json", sample}, now, &out, &errBuf); code != 0 {
+		t.Fatalf("agy json exit=%d stderr=%s", code, errBuf.String())
+	}
+	var rep statusJSONReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("invalid agy json: %v", err)
+	}
+	if len(rep.Pools) != 2 || rep.Pools[0].Name != "Antigravity" || len(rep.Usage) != 1 || rep.Usage[0].Provider != "Antigravity" || rep.TotalCostUSD != nil {
+		t.Fatalf("unexpected filtered agy json: %+v", rep)
+	}
+
+	// Unfiltered JSON includes combined totals.
+	out.Reset()
+	if code := runStatusTo([]string{"--json", sample}, now, &out, &errBuf); code != 0 {
+		t.Fatalf("unfiltered json exit=%d", code)
+	}
+	var fullRep statusJSONReport
+	if err := json.Unmarshal(out.Bytes(), &fullRep); err != nil {
+		t.Fatal(err)
+	}
+	if fullRep.TotalCostUSD == nil || *fullRep.TotalCostUSD != 3685.09 || fullRep.TotalCacheSavedUSD == nil || *fullRep.TotalCacheSavedUSD != 40583.48 {
+		t.Fatalf("unexpected combined totals: cost=%v saved=%v", fullRep.TotalCostUSD, fullRep.TotalCacheSavedUSD)
+	}
+
+	// Invalid provider exits 2.
+	out.Reset()
+	errBuf.Reset()
+	if code := runStatusTo([]string{"--provider", "foo", sample}, now, &out, &errBuf); code != 2 {
+		t.Errorf("invalid provider exit=%d, want 2", code)
 	}
 }

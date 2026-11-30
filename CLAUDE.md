@@ -121,8 +121,8 @@ ai-usage-widget export（launchd 每 5 分鐘）→ iCloud Scriptable/ai-usage.j
   加欄位要兩邊一起改，並補進 `tools/preview/sample.json`。手機上的腳本和 Mac 的匯出可能不是同一版，
   所以頁面讀新欄位時要能處理沒有該欄位的情況（例：`costPage` 沒有 `d.costs` 就改顯示 `oldData`）。
 - `export`（`export.go`）：掃 `~/.claude/projects/**/*.jsonl`（同一則回覆可能出現在多行，用 message id＋request id 去重），
-  與 `usage-daily.csv` 帳本合併（每列取較大值，逐字稿被清掉後歷史仍在），再組 `summary`。
-  帳本、`api-prices.json` 與 `gemini-prices.json`（`prices.go`：每天最多用 `curl` 抓一次官方定價頁，失敗退回內建 `builtinPrices`／`builtinGeminiPrices`）都放在**執行檔旁邊**。
+  與 `usage-daily.csv` 帳本合併（每列取較大值，逐字稿被清掉後歷史仍在），再組 `summary`（近 30 天費用優先用逐字稿精算，已清理的天數退回帳本按 `share1h` 估算）。
+  帳本、`api-prices.json` 與 `gemini-prices.json`（`prices.go`：每天最多用 `curl` 抓一次官方定價頁，失敗退回內建 `builtinPrices`／`builtinGeminiPrices`）以及暫存最近 60 分鐘內最後一筆有效額度與 Codex 統計的 `last-good.json`（`cache.go`：短暫離線或剛喚醒查詢失敗時沿用舊值，未安裝的 CLI 不會被補回）都放在**執行檔旁邊**。
   排行榜用 `ordered`（記得插入順序的 map）排序，同分時依第一次出現的順序；資料夾依名稱順序讀（舊的 Python 版跟著 APFS 的雜湊順序，同分時每台 Mac 結果不同）。這兩點決定同分時誰排前面，改了 golden test 會變。
 - 逐字稿是外部格式：每行解碼到只含需要欄位的 struct，用 `decode()` 容忍個別欄位型別不符（保留其他欄位），不要改成嚴格解碼。
 - 額度都靠各家自己的 CLI，本程式不碰登入：Claude 是 `planLimits()`（`limits.go`），ChatGPT 與 Antigravity 是 `otherPlans()`（`others.go`，寫進 `others`，「各家」頁）。
@@ -135,8 +135,8 @@ ai-usage-widget export（launchd 每 5 分鐘）→ iCloud Scriptable/ai-usage.j
 - Antigravity 每天的 token 數與 API 估價（`antigravity` 欄位，「Antigravity」與「Antigravity 費用」頁）來自本機 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
   的 `PLANNER_RESPONSE`（`agy` 沒有伺服器端每日 token 統計介面；子代理各自成檔不重複、`/fork` 依 step/時間/模型/token 去重），並與執行檔旁的 `antigravity-daily.csv` 帳本合併保留歷史；費用依每則回覆的提示長度比對 `gemini-prices.json`（支援 `> 200k` 長提示價）與 `api-prices.json`（Antigravity 內選用帶階級後綴的 Claude 模型亦先正規化再查表）後放進 `antigravity.costs`，已清理對話的歷史列退回帳本基本費率估算。
 - `export` 查詢各家 CLI 額度時，`planLimits`（`claude`）與 `otherPlans` 內的 `codexSession`／`agyLimits` 各自在獨立 goroutine 並行執行（各自寫入獨立變數，不共享可變狀態）。
-- Mac CLI 除 `export` 與 `check` 外另有唯讀的 `status [--compact] [--json] [FILE]`（`mac/status.go`），預設讀取 iCloud Scriptable（或 `USAGE_WIDGET_DIR`）的 `ai-usage.json`。
-- `install.sh` 把 `mac/ai-usage-widget` 和 `.js` **複製**到 `~/.ai-usage-widget/`（先複製成新檔再改名、拿掉下載的隔離標記），
+- Mac CLI 除 `export` 與 `check` 外另有唯讀的 `status [--compact] [--json] [-p PROVIDER] [FILE]`（`mac/status.go`），預設讀取 iCloud Scriptable（或 `USAGE_WIDGET_DIR`）的 `ai-usage.json`。
+- `install.sh` 把 `mac/ai-usage-widget` 和 `.js` **複製**到 `~/.ai-usage-widget/`（先複製成新檔再改名、拿掉下載的隔離標記），若 `~/.local/bin` 存在會順便建立 `ai-usage-widget` symlink（`uninstall.sh` 會清除），
   再裝 `export` LaunchAgent（並自動遷移舊版 `~/.claude/token-usage/` 與 `claude-usage-*` 設定）。改了 repo 裡的檔案，背景服務還是跑舊的，要重跑 `bash install.sh`。
 - 頁面：一份腳本畫九頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
   「AI Token 用量・<頁名>.js」是每次匯出從主腳本複製的（`copyScripts`，內容不同才重寫），所以一鍵更新只改主腳本，其他頁等下一次匯出才跟上。
@@ -159,6 +159,7 @@ bash mac/build.sh                                                    # vet、測
 bash mac/build.sh --check                                            # commit 前確認執行檔與原始碼同步
 node --check --input-type=module < "ios/AI Token 用量.js"             # JS 語法檢查（腳本用 top-level await）
 node tools/test_widget.mjs                                           # 無需 iPhone 的小工具行為測試（路由、鎖定畫面、Siri、通知、主題重置）
+node tools/verify_preview.mjs                                        # 無頭 Chrome 版面溢出檢查（淺色／深色／主題／鎖定畫面，加 --shots 重截鎖定畫面圖）
 ```
 
 改 Go 一定要重編並把 `mac/ai-usage-widget` 一起 commit：install.sh 只複製這個檔案，不會編譯。
@@ -188,7 +189,7 @@ cd tools/preview && python3 -m http.server 8765   # 開 http://127.0.0.1:8765/?d
 ```
 
 - 預設畫各家、Claude、Claude 額度、Claude 費用、Codex、Codex 額度、Antigravity、Antigravity 額度、Antigravity 費用 9 頁。指定部分頁面加 `&pages=Claude,Claude 額度`，空字串代表主腳本的各家頁。
-  `&only=small|medium|large`、`&lock=1`（鎖定畫面）、`&screen=393x852`、`&theme=`、`&shot=1`（只畫小工具、不加說明，README 的圖這樣截）。
+  `&only=small|medium|large`、`&lock=1`（鎖定畫面，預設畫各家／Claude／Codex／Antigravity 四組）、`&dark=1`（深色模式）、`&screen=393x852`、`&theme=`、`&shot=1`（只畫小工具、不加說明，README 的圖這樣截）。
 - 內容超出小工具寬或高時會加紅框，說明文字會出現「⚠ 寬了／超出 N px」，這就是要修的地方。畫完後 `document.title` 會變成 `done`。
 
 ## 慣例

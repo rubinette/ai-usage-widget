@@ -50,6 +50,13 @@ cp "$HERE/ios/$SCRIPT" "$DEST/"
 cp "$HERE/mac/$BIN" "$DEST/$BIN.new"
 xattr -d com.apple.quarantine "$DEST/$BIN.new" 2>/dev/null || true
 mv -f "$DEST/$BIN.new" "$DEST/$BIN"
+if [ -d "$HOME/.local/bin" ]; then
+  LINK="$HOME/.local/bin/$BIN"
+  if [ ! -e "$LINK" ] || [ -L "$LINK" ]; then
+    ln -sf "$DEST/$BIN" "$LINK"
+    echo "已建立終端機捷徑 ${LINK}（可直接執行 ${BIN} status）"
+  fi
+fi
 rm -f "$DEST/export_usage.py" "$DEST/heartbeat.py" "$DEST/heartbeat.json" "$DEST/heartbeat.log"
 mkdir -p "$DEST/preview" && cp "$HERE/tools/preview/index.html" "$DEST/preview/"
 

@@ -27,12 +27,28 @@ else ok "macOS $(sw_vers -productVersion)"; fi
 n=$(find "$HOME/.claude/projects" -name '*.jsonl' 2>/dev/null | head -200 | wc -l | tr -d ' ')
 [ "$n" -gt 0 ] && ok "找到 Claude Code 使用紀錄（~/.claude/projects）" \
   || bad "沒有 Claude Code 使用紀錄：先用終端機 claude CLI 做過一些事"
-CLAUDE_BIN=""
-for c in "$HOME/.local/bin/claude" /opt/homebrew/bin/claude /usr/local/bin/claude "$(command -v claude 2>/dev/null)"; do
-  [ -n "$c" ] && [ -x "$c" ] && { CLAUDE_BIN="$c"; break; }
-done
+find_cli() {
+  local name="$1" c
+  for c in \
+    "$HOME/.local/bin/$name" \
+    "$HOME/.local/share/fnm/aliases/default/bin/$name" \
+    "$HOME/Library/Application Support/fnm/aliases/default/bin/$name" \
+    "/opt/homebrew/bin/$name" \
+    "/usr/local/bin/$name" \
+    "$(command -v "$name" 2>/dev/null)"; do
+    [ -n "$c" ] && [ -x "$c" ] && { echo "$c"; return 0; }
+  done
+  return 1
+}
+CLAUDE_BIN="$(find_cli claude || true)"
 [ -n "$CLAUDE_BIN" ] && ok "claude CLI：${CLAUDE_BIN}（用來讀 Claude 5 小時／每週額度）" \
   || warn "沒有 claude CLI：Claude 額度頁會留空（其他頁不受影響）"
+CODEX_BIN="$(find_cli codex || true)"
+[ -n "$CODEX_BIN" ] && ok "codex CLI：${CODEX_BIN}（用來讀 ChatGPT 額度與 Codex 用量）" \
+  || warn "沒有 codex CLI：各家頁與 Codex 頁不會顯示 Codex 資料（不影響 Claude）"
+AGY_BIN="$(find_cli agy || true)"
+[ -n "$AGY_BIN" ] && ok "agy CLI：${AGY_BIN}（用來讀 Antigravity 額度）" \
+  || warn "沒有 agy CLI：各家頁與 Antigravity 頁不會顯示 Antigravity 資料（不影響 Claude）"
 [ -d "$HOME/Library/Mobile Documents/com~apple~CloudDocs" ] && ok "iCloud 雲碟已開啟" \
   || bad "iCloud 雲碟沒開：系統設定 → Apple 帳號 → iCloud → iCloud 雲碟，打開「同步這台 Mac」"
 if [ -d "$SCRIPTABLE" ]; then ok "Scriptable 的 iCloud 資料夾存在"
@@ -55,6 +71,9 @@ else bad "背景匯出沒有載入：執行 bash install.sh"; fi
 JSON="$SCRIPTABLE/ai-usage.json"
 if [ "$WAIT" = 1 ]; then
   for _ in $(seq 1 45); do [ -s "$JSON" ] && break; sleep 2; done
+fi
+if [ -x "$HERE/mac/$BIN" ] && [ -x "$DEST/$BIN" ] && ! cmp -s "$HERE/mac/$BIN" "$DEST/$BIN"; then
+  warn "已安裝的 $DEST/$BIN 與 repo 的 mac/$BIN 不同：建議重跑 bash install.sh"
 fi
 if [ ! -x "$DEST/$BIN" ]; then
   bad "沒有 $DEST/$BIN：執行 bash install.sh"

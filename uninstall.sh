@@ -3,6 +3,7 @@
 set -uo pipefail
 launchctl bootout "gui/$(id -u)/ai-usage-widget.export" 2>/dev/null
 rm -f "$HOME/Library/LaunchAgents/ai-usage-widget.export.plist"
+[ -L "$HOME/.local/bin/ai-usage-widget" ] && rm -f "$HOME/.local/bin/ai-usage-widget"
 echo "已移除 ai-usage-widget.export"
 for old in export heartbeat keepawake; do
   f="$HOME/Library/LaunchAgents/claude-usage-widget.$old.plist"

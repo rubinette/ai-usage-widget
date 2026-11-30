@@ -1,5 +1,14 @@
 # 更新紀錄
 
+## 2026.12.1（Mac 端與驗證工具）
+
+- **短暫查詢失敗時保留上一筆有效額度與 Codex 統計（`mac/cache.go`）**：`export` 結束後將最近一次成功的 `limits`、`others` 各工具額度與 `codex` 用量寫入執行檔旁的 `last-good.json`；若 Mac 剛喚醒或網路暫時中斷導致單一 CLI 查詢失敗，60 分鐘內沿用該工具上次有效快照與原始時間戳，超過 60 分鐘或已移除該 CLI 時不沿用。
+- **Claude 近 30 天費用補齊帳本退回機制（`mac/export.go`、`mac/summary.go`）**：改為以每列 `rowKey` 暫存近 30 天逐字稿的精算金額（保留 Haiku 長提示門檻與 5m／1h 快取寫入費率），若 30 天內某日逐字稿已被清理或帳本數值較大，改用 `usage-daily.csv` 帳本與近 30 天 1 小時快取比例補算 `cost_usd`、`cost_nocache_usd`、`costs.daily` 與 `costs.models`，與 `costs.months` 及 Antigravity 一致。
+- **健檢補強（`doctor.sh`、`mac/check.go`）**：`doctor.sh --pre` 補齊 `codex` 與 `agy` CLI 路徑檢查；安裝後若 `~/.ai-usage-widget/ai-usage-widget` 與 repo 的 `mac/ai-usage-widget` 不一致，顯示 `[--]` 提醒重跑 `bash install.sh`；`check` 若讀到 `costs.prices.error` 或 `antigravity.costs.prices.error` 亦會印出 `[--]` 警告與目前使用的牌價來源。
+- **終端機 `status` 與路徑捷徑（`install.sh`、`uninstall.sh`、`mac/status.go`）**：`install.sh` 會在 `~/.local/bin` 存在時自動建立 `ai-usage-widget` symlink（`uninstall.sh` 同步移除）；`status` 新增 `-p`／`--provider` 篩選（`claude`／`codex`／`antigravity`），未篩選且有費用資料時在明細末行與 `--json`（`total_cost_usd`、`total_cache_saved_usd`）加入近 30 天合計估價。
+- **預覽器深色模式與無頭 Chrome 驗證工具（`tools/preview/index.html`、`tools/verify_preview.mjs`）**：預覽器新增 `&dark=1` 切換 `Color.dynamic` 的深色色票；新增零外部相依的 `tools/verify_preview.mjs`，內建靜態伺服器與 CDP 控制，一口氣檢查 5 種螢幕、淺色／深色、暖橘／夜空主題與即時時鐘的版面溢出（`overs=0`），加 `--shots` 可重截鎖定畫面模擬圖。
+- **驗證**：`cd mac && go test -race -count=1 ./...`（含新增 `TestApplyLastGoodCacheLifecycle`、`TestClaudeLast30CostLedgerFallback`、`TestCheckPriceErrors`、`TestRunStatusProviderFiltersAndTotals` 與更新後的 `full` golden fixture）及 `bash mac/build.sh --check` 全數通過；`bash -n install.sh doctor.sh uninstall.sh` 通過；在隔離 `HOME` 實測 `install.sh` 二次冪等安裝、建立與保留非 symlink 檔案及 `uninstall.sh` 移除 symlink 通過；`node --check --input-type=module < "ios/AI Token 用量.js"` 與 `node tools/test_widget.mjs`（10/10）通過；`node tools/verify_preview.mjs` 通過全部 22 組無頭 Chrome 檢查（每組 `overs=0`）；實測 `./mac/ai-usage-widget status`、`status -p claude --compact`、`status -p agy --json` 與 `bash doctor.sh` 皆正常運作；`git diff --exit-code ios/ VERSION` 確認未改動 iPhone 腳本與版本號。
+
 ## 2026.11.30.14
 
 - **鎖定畫面、Siri 與推播通知全面支援各家工具**：
