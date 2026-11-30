@@ -4,3 +4,5 @@ tools/preview/ai-usage.json
 *.log
 mac/api-prices.json
 mac/api-prices.json.tmp
+mac/gemini-prices.json
+mac/gemini-prices.json.tmp

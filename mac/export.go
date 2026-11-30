@@ -32,7 +32,7 @@ const (
 
 // The pages that get a script of their own; the main script is every provider's limits (各家). Each page that shows
 // Claude Code data says "Claude", so the widget's Script picker tells it apart from the Codex and Antigravity pages.
-var pages = []string{"Claude", "Claude 額度", "Claude 費用", "Codex", "Antigravity"}
+var pages = []string{"Claude", "Claude 額度", "Claude 費用", "Codex", "Antigravity", "Antigravity 費用"}
 
 // Page names that earlier versions wrote a script for; their copies are deleted.
 var retiredPages = []string{"趣味", "更多", "額度", "各家", "日曆", "洞察", "速度", "費用",
@@ -53,7 +53,7 @@ func export(e env) error {
 	if err := writeLedger(ledger, &s.rows); err != nil {
 		return err
 	}
-	agyUsage, err := exportAntigravity(e)
+	agyUsage, err := exportAntigravity(e, p)
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestParsePrices(t *testing.T) {
@@ -47,5 +48,227 @@ func TestParsePrices(t *testing.T) {
 	}
 	if base, long, threshold := parsePrices("# Pricing\nno table here"); len(base)+len(long) != 0 || threshold != 0 {
 		t.Errorf("a page without the section gave %v, %v, %d", base, long, threshold)
+	}
+}
+
+func TestParseGeminiPrices(t *testing.T) {
+	md := `# Gemini Developer API pricing
+
+## Gemini 4 Carbon {% id="gemini-4-carbon" %}
+{% tabs %}
+  {% tab title="Standard" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier, per 1M tokens in USD
+
+  ---
+
+  * Input price
+  * Not available
+  * $2.00 through November 30, 2026.
+  $4.00 starting December 1, 2026.
+
+  ---
+
+  * Output price (including thinking tokens)
+  * Not available
+  * $10.00 through November 30, 2026.
+  $20.00 starting December 1, 2026.
+
+  ---
+
+  * Context caching price
+  * Not available
+  * $0.10 through November 30, 2026.
+  $0.20 starting December 1, 2026.
+  Implicit caching only.
+  {% /table %}
+  {% /tab %}
+  {% tab title="Batch" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+  ---
+  * Input price
+  * Not available
+  * $1.00
+  ---
+  * Output price
+  * Not available
+  * $5.00
+  ---
+  * Context caching price
+  * Not available
+  * $0.05
+  {% /table %}
+  {% /tab %}
+{% /tabs %}
+
+## Gemini 4 Neon {% id="gemini-4-neon" %}
+{% tabs %}
+  {% tab title="Standard" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+  ---
+  * Input price
+  * Not available
+  * $3.00
+  ---
+  * Output price (including thinking tokens)
+  * Not available
+  * $15.00
+  ---
+  * Context caching price
+  * Not available
+  * $0.15
+  {% /table %}
+  {% /tab %}
+{% /tabs %}
+
+## Gemini 3.1 Pro Preview {% id="gemini-3.1-pro-preview" %}
+{% tabs %}
+  {% tab title="Standard" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+  ---
+  * Input price
+  * Not available
+  * $2.00, prompts <= 200k tokens
+  $4.00, prompts > 200k tokens
+  ---
+  * Output price (including thinking tokens)
+  * Not available
+  * $12.00, prompts <= 200k tokens
+  $18.00, prompts > 200k
+  ---
+  * Context caching price
+  * Not available
+  * $0.20, prompts <= 200k tokens
+  $0.40, prompts > 200k
+  {% /table %}
+  {% /tab %}
+{% /tabs %}
+
+## Gemini 3.5 Flash-Lite {% id="gemini-3.5-flash-lite" %}
+{% tabs %}
+  {% tab title="Standard" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+  ---
+  * Input price (text, image, video)
+  * Free of charge
+  * $0.30 (text / image / video)
+  $1.00 (audio)
+  ---
+  * Output price (including thinking tokens)
+  * Free of charge
+  * $2.50
+  ---
+  * Context caching price
+  * Not available
+  * $0.03
+  $1.00 / 1,000,000 tokens per hour (storage price)
+  {% /table %}
+  {% /tab %}
+{% /tabs %}
+
+## Gemini 2.5 Flash Preview TTS {% id="gemini-2.5-flash-preview-tts" %}
+{% tabs %}
+  {% tab title="Standard" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+  ---
+  * Input price
+  * Free
+  * $0.50 (text)
+  ---
+  * Output price
+  * Free
+  * $10.00 (audio)
+  {% /table %}
+  {% /tab %}
+{% /tabs %}
+
+## Gemini 3.1 Flash Image {% id="gemini-3.1-flash-image" %}
+{% tabs %}
+  {% tab title="Standard" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+  ---
+  * Input price
+  * Free
+  * $0.25 (text)
+  ---
+  * Output price
+  * Free
+  * $0.067 per image
+  {% /table %}
+  {% /tab %}
+{% /tabs %}
+
+## Gemini Embedding 2 {% id="gemini-embedding-2" %}
+{% tabs %}
+  {% tab title="Standard" %}
+  {% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier
+  ---
+  * Input price
+  * Free
+  * $0.20 (text)
+  {% /table %}
+  {% /tab %}
+{% /tabs %}
+`
+
+	nov30 := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	base, long, threshold := parseGeminiPrices(md, nov30)
+	wantBase := map[string]price{
+		"gemini-4-carbon":        {2, 2, 2, 0.1, 10},
+		"gemini-4-neon":          {3, 3, 3, 0.15, 15},
+		"gemini-3.1-pro-preview": {2, 2, 2, 0.2, 12},
+		"gemini-3.5-flash-lite":  {0.3, 0.3, 0.3, 0.03, 2.5},
+	}
+	wantLong := map[string]price{
+		"gemini-3.1-pro-preview": {4, 4, 4, 0.4, 18},
+	}
+	if !reflect.DeepEqual(base, wantBase) || !reflect.DeepEqual(long, wantLong) || threshold != 200000 {
+		t.Errorf("parseGeminiPrices(2026-11-30) =\n  base=%v\n  long=%v\n  threshold=%d\nwant:\n  base=%v\n  long=%v\n  threshold=200000",
+			base, long, threshold, wantBase, wantLong)
+	}
+
+	dec1 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	baseDec, _, _ := parseGeminiPrices(md, dec1)
+	if got := baseDec["gemini-4-carbon"]; got != (price{4, 4, 4, 0.2, 20}) {
+		t.Errorf("gemini-4-carbon on 2026-12-01 = %v, want {4 4 4 0.2 20}", got)
+	}
+}
+
+func TestNormalizeGeminiModel(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"gemini-4-neon-xhigh", "gemini-4-neon"},
+		{"gemini-4-hydrogen-tiered-xhigh", "gemini-4-hydrogen"},
+		{"gemini-3.5-flash-lite", "gemini-3.5-flash-lite"},
+		{"claude-opus-4-6", "claude-opus-4-6"},
+	}
+	for _, tc := range cases {
+		if got := normalizeGeminiModel(tc.in); got != tc.want {
+			t.Errorf("normalizeGeminiModel(%q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }

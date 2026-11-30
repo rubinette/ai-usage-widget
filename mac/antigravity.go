@@ -13,8 +13,10 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -23,15 +25,18 @@ const agyBrainRel = ".gemini/antigravity-cli/brain"
 // antigravityUsage is Antigravity CLI's local token usage, grouped by local day.
 // Daily has calendarDays [date, totalTokens] pairs ending today, or [] when Antigravity is present with no token rows.
 type antigravityUsage struct {
-	Daily      [][2]any `json:"daily"`
-	Last30     totals   `json:"last30"`
-	Prev30     totals   `json:"prev30"`
-	Today      totals   `json:"today"`
-	Lifetime   int64    `json:"lifetime"`
-	Peak       int64    `json:"peak"`
-	Streak     int      `json:"streak"`
-	BestStreak int      `json:"best_streak"`
-	Models     [][2]any `json:"models"`
+	Daily          [][2]any `json:"daily"`
+	Last30         totals   `json:"last30"`
+	Prev30         totals   `json:"prev30"`
+	Today          totals   `json:"today"`
+	Lifetime       int64    `json:"lifetime"`
+	Peak           int64    `json:"peak"`
+	Streak         int      `json:"streak"`
+	BestStreak     int      `json:"best_streak"`
+	Models         [][2]any `json:"models"`
+	CostUSD        float64  `json:"cost_usd"`
+	CostNoCacheUSD float64  `json:"cost_nocache_usd"`
+	Costs          costs    `json:"costs"`
 }
 
 type agyEntry struct {
@@ -53,7 +58,7 @@ type agyReplyKey struct {
 
 // exportAntigravity scans local Antigravity CLI transcripts and merges them with antigravity-daily.csv.
 // It returns nil when neither the agy CLI, the CLI brain directory, nor the ledger exists.
-func exportAntigravity(e env) (*antigravityUsage, error) {
+func exportAntigravity(e env, claudePrices prices) (*antigravityUsage, error) {
 	ledger := filepath.Join(e.state, "antigravity-daily.csv")
 	root := filepath.Join(e.home, agyBrainRel)
 	present := findCLI(e.home, "agy") != ""
@@ -71,6 +76,7 @@ func exportAntigravity(e env) (*antigravityUsage, error) {
 		return nil, nil
 	}
 
+	gp := loadGeminiPrices(e)
 	y, m, dd := e.now.Date()
 	since := time.Date(y, m, dd-e.days, 0, 0, 0, 0, time.Local)
 
@@ -99,7 +105,7 @@ func exportAntigravity(e env) (*antigravityUsage, error) {
 			return nil, err
 		}
 	}
-	return summarizeAntigravity(e.now, &rows), nil
+	return summarizeAntigravity(e.now, &rows, gp, claudePrices), nil
 }
 
 func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, rows *ordered[rowKey, counts]) error {
@@ -146,7 +152,7 @@ func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, 
 	}
 }
 
-func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts]) *antigravityUsage {
+func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts], gp, claudePrices prices) *antigravityUsage {
 	d := func(n int) string { return dayAgo(now, n) }
 
 	perDay := map[string]int64{}
@@ -154,6 +160,15 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts]) *antigra
 	var lifetime, peak int64
 	hasUsage := false
 	min30, max0 := d(29), d(0)
+
+	type month struct {
+		usd  float64
+		days map[string]bool
+	}
+	months := map[string]*month{}
+	costDay := map[string]float64{}
+	var costModel ordered[string, float64]
+	var cost30, costNoCache30 float64
 
 	for _, k := range rows.keys {
 		r := rows.m[k]
@@ -166,6 +181,24 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts]) *antigra
 		if k.day >= min30 && k.day <= max0 {
 			*byModel.at(k.model) += tok
 		}
+		if norm, pr, ok := lookupAgyPrice(k.model, gp, claudePrices); ok {
+			c := (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*pr[1] + float64(r[3])*pr[3]) / 1e6
+			cn := (float64(r[0]+r[2]+r[3])*pr[0] + float64(r[1])*pr[4]) / 1e6
+			ym := k.day[:min(7, len(k.day))]
+			m := months[ym]
+			if m == nil {
+				m = &month{days: map[string]bool{}}
+				months[ym] = m
+			}
+			m.usd += c
+			m.days[k.day] = true
+			if k.day >= min30 && k.day <= max0 {
+				cost30 += c
+				costNoCache30 += cn
+				costDay[k.day] += c
+				*costModel.at(norm) += c
+			}
+		}
 	}
 	for _, tok := range perDay {
 		if tok > peak {
@@ -174,13 +207,16 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts]) *antigra
 	}
 
 	u := &antigravityUsage{
-		Daily:    [][2]any{},
-		Last30:   rangeTotals(rows, min30, max0),
-		Prev30:   rangeTotals(rows, d(59), d(30)),
-		Today:    rangeTotals(rows, max0, max0),
-		Lifetime: lifetime,
-		Peak:     peak,
-		Models:   [][2]any{},
+		Daily:          [][2]any{},
+		Last30:         rangeTotals(rows, min30, max0),
+		Prev30:         rangeTotals(rows, d(59), d(30)),
+		Today:          rangeTotals(rows, max0, max0),
+		Lifetime:       lifetime,
+		Peak:           peak,
+		Models:         [][2]any{},
+		CostUSD:        round(cost30, 2),
+		CostNoCacheUSD: round(costNoCache30, 2),
+		Costs:          costs{Daily: [][2]any{}, Models: [][2]any{}, Months: [][3]any{}, Prices: gp.meta},
 	}
 	for _, m := range byModel.top(5, func(v *int64) float64 { return float64(*v) }) {
 		u.Models = append(u.Models, [2]any{m, *byModel.m[m]})
@@ -194,5 +230,16 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts]) *antigra
 		u.Streak++
 	}
 	u.BestStreak = bestStreak(perDay)
+	for n := 29; n >= 0; n-- {
+		day := d(n)
+		u.Costs.Daily = append(u.Costs.Daily, [2]any{day, round(costDay[day], 2)})
+	}
+	for _, m := range costModel.top(5, func(v *float64) float64 { return *v }) {
+		u.Costs.Models = append(u.Costs.Models, [2]any{m, round(*costModel.m[m], 2)})
+	}
+	keys := slices.Sorted(maps.Keys(months))
+	for _, k := range keys[max(0, len(keys)-6):] {
+		u.Costs.Months = append(u.Costs.Months, [3]any{k, round(months[k].usd, 2), len(months[k].days)})
+	}
 	return u
 }

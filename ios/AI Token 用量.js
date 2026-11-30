@@ -3,7 +3,7 @@
 // icon-color: deep-brown; icon-glyph: chart-bar;
 // AI 用量小工具（支援 Claude Code、Codex、Antigravity CLI）。資料來自 Mac 上 ~/.ai-usage-widget/ai-usage-widget export
 // 寫到 iCloud Drive 的 ai-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」（各家）或「AI Token 用量・<頁名>」（Claude、Claude 額度、Claude 費用、Codex、Antigravity）。
+// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」（各家）或「AI Token 用量・<頁名>」（Claude、Claude 額度、Claude 費用、Codex、Antigravity、Antigravity 費用）。
 
 const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "ai-usage.json");
@@ -26,7 +26,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.11";
+const VERSION = "2026.11.30.12";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -40,7 +40,8 @@ const DEFAULTS = {
   calendarReset: false,    // 每週額度重置時間寫進行事曆
   checkUpdates: true,      // 每 12 小時查一次 GitHub 有沒有新版
   refreshButton: true,     // 點標題列就地重畫（iOS 17 以上）
-  planUSD: 100,            // 費用頁比較用的訂閱月費（美元）
+  planUSD: 100,            // Claude 費用頁比較用的訂閱月費（美元）
+  agyPlanUSD: 20,          // Antigravity 費用頁比較用的訂閱月費（美元）
 };
 function readJSON(p) {
   try { return fm.fileExists(p) ? JSON.parse(fm.readString(p)) || {} : {}; } catch (e) { return {}; }
@@ -315,7 +316,7 @@ function progress(width, pct, color, h, track = C.track) {
   return dc.getImage();
 }
 // Name ███████ value rows.
-function rankBars(list, w, rowH, nameW, fmtValue, fontSize) {
+function rankBars(list, w, rowH, nameW, fmtValue, fontSize, accent = C.actual) {
   const fs = fontSize || 10;
   const dc = newImage(w, rowH * list.length);
   const max = Math.max(...list.map(x => x[1]), 1);
@@ -328,7 +329,7 @@ function rankBars(list, w, rowH, nameW, fmtValue, fontSize) {
     const ty = y + (rowH - fs * 1.25) / 2;
     dc.drawTextInRect(name, new Rect(0, ty, nameW - 4, rowH));
     const bh = Math.min(rowH - 7, fs * 0.9);
-    fillRoundRect(dc, nameW, y + (rowH - bh) / 2, Math.max(3, n / max * barW), bh, bh / 2, i === 0 ? C.actual : C.cache);
+    fillRoundRect(dc, nameW, y + (rowH - bh) / 2, Math.max(3, n / max * barW), bh, bh / 2, i === 0 ? accent : C.cache);
     dc.setTextAlignedRight();
     dc.drawTextInRect(fmtValue(n), new Rect(w - numW, ty, numW, rowH));
   });
@@ -804,47 +805,50 @@ function spokenSummary(d) {
 }
 
 function modelName(m) {
-  const x = String(m).replace("claude-", "").split("-");
-  return x[0].charAt(0).toUpperCase() + x[0].slice(1) + " " + x.slice(1).join(".");
+  const s = String(m);
+  if (s.startsWith("claude-")) {
+    const x = s.slice(7).split("-");
+    return x[0].charAt(0).toUpperCase() + x[0].slice(1) + " " + x.slice(1).join(".");
+  }
+  return s.replace(/-preview$/, "").split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 // ---- 費用：照 API 牌價換算的費用（近 30 天，與訂閱月費比較） ----
 // costs: daily [[date, usd]] × 30, models [[model, usd]], months [[YYYY-MM, usd, days with data]]
-function costPage(w, d, family) {
-  const c = d.costs;
-  if (!c || !c.daily) return oldData(w, "Claude 費用", d);
-  const total = d.cost_usd || 0, plan = SETTINGS.planUSD || 100;
+function costLayout(w, d, family, u) {
+  const c = u.costs, total = u.total, noCache = u.noCache, plan = u.plan;
   const times = total / plan >= 10 ? Math.round(total / plan) : Math.round(total / plan * 10) / 10;
-  const today = c.daily[c.daily.length - 1][1];
-  const month = (c.months || []).find(x => x[0] === c.daily[c.daily.length - 1][0].slice(0, 7));
+  const lastDay = c.daily[c.daily.length - 1];
+  const today = lastDay ? lastDay[1] : 0;
+  const month = lastDay && (c.months || []).find(x => x[0] === lastDay[0].slice(0, 7));
   const vals = c.daily.map(x => x[1]);
-  // Prices come from Anthropic's pricing page (read by the Mac at most once a day), else the built-in table.
+  // Prices come from the official pricing page (read by the Mac at most once a day), else the built-in table.
   const priceDate = c.prices && c.prices.fetched ? md(c.prices.fetched.slice(0, 10)) : "";
   const priceNote = priceDate ? "API 牌價 " + priceDate + " 更新" : "內建 API 牌價";
   if (family === "small") {
-    header(w, d, "Claude 費用");
+    header(w, d, u.smallTitle, u.color);
     w.addSpacer(6);
-    label(w, "近 30 天 API 估價", 10, C.actual, "bold");
+    label(w, "近 30 天 API 估價", 10, u.color, "bold");
     label(w, usd(total), 26, C.text, "round");
     label(w, "是 $" + plan + " 方案的 " + times + " 倍", 9, C.dim);
     w.addSpacer();
     const cw = contentWidth(family);
-    addImg(w, bars(vals, C.actual, cw, 22, vals.length - 1), cw, 22);
+    addImg(w, bars(vals, u.color, cw, 22, u.color === C.actual ? vals.length - 1 : undefined), cw, 22);
     w.addSpacer(4);
     label(w, "今天 " + usd(today) + "・" + priceNote, 9, C.dim);
     return;
   }
   const cw = contentWidth(family);
-  header(w, d, "Claude 費用（API 估價）");
+  header(w, d, u.name + "（API 估價）", u.color);
   w.addSpacer(family === "large" ? 10 : 6);
   tiles(w, [
-    ["近 30 天", usd(total), "$" + plan + " 方案的 " + times + " 倍", C.actual],
-    ["今天", usd(today), month ? "本月 " + usd(month[1]) : "", C.actual],
-    ["快取省下", usd((d.cost_nocache_usd || 0) - total), "沒快取要 " + usd(d.cost_nocache_usd || 0), C.cache],
+    ["近 30 天", usd(total), "$" + plan + " 方案的 " + times + " 倍", u.color],
+    ["今天", usd(today), month ? "本月 " + usd(month[1]) : "", u.color],
+    ["快取省下", usd(noCache - total), "沒快取要 " + usd(noCache), C.cache],
   ], cw);
-  const n = c.daily.length, ticks = [[0, md(c.daily[0][0])], [Math.floor(n / 2), md(c.daily[Math.floor(n / 2)][0])], [n - 1, md(c.daily[n - 1][0])]];
+  const n = c.daily.length, ticks = n ? [[0, md(c.daily[0][0])], [Math.floor(n / 2), md(c.daily[Math.floor(n / 2)][0])], [n - 1, md(c.daily[n - 1][0])]] : [];
   if (family === "medium") {
     w.addSpacer(6);
-    addImg(w, bars(vals, C.actual, cw, 26, undefined, ticks), cw, 38);
+    addImg(w, bars(vals, u.color, cw, 26, undefined, ticks), cw, 38);
     w.addSpacer(3);
     label(w, priceNote + "；訂閱方案每月 $" + plan + "，不按 token 計費", 9, C.dim);
     w.addSpacer();
@@ -853,18 +857,37 @@ function costPage(w, d, family) {
   w.addSpacer(12);
   label(w, "每日估價（" + priceNote + "；訂閱不按 token 計費）", 12, C.dim, "bold");
   w.addSpacer(5);
-  addImg(w, bars(vals, C.actual, cw, 32, undefined, ticks), cw, 44);
+  addImg(w, bars(vals, u.color, cw, 32, undefined, ticks), cw, 44);
   w.addSpacer(8);
   label(w, "各模型（近 30 天）", 12, C.dim, "bold");
   w.addSpacer(5);
   const ml = (c.models || []).slice(0, 3).map(([m, v]) => [modelName(m), v]);
-  if (ml.length) addImg(w, rankBars(ml, cw, 19, 96, usd, 12), cw, 19 * ml.length);
+  if (ml.length) addImg(w, rankBars(ml, cw, 19, u.nameW || 96, usd, 12, u.color), cw, 19 * ml.length);
   w.addSpacer(8);
   label(w, "各月份（有紀錄的天數）", 12, C.dim, "bold");
   w.addSpacer(5);
   const mo = (c.months || []).slice(-3).reverse().map(([k, v, days]) => [Number(k.slice(5)) + " 月・" + days + " 天", v]);
-  if (mo.length) addImg(w, rankBars(mo, cw, 19, 96, usd, 12), cw, 19 * mo.length);
+  if (mo.length) addImg(w, rankBars(mo, cw, 19, 96, usd, 12, u.color), cw, 19 * mo.length);
   w.addSpacer();
+}
+function costPage(w, d, family) {
+  const c = d.costs;
+  if (!c || !c.daily) return oldData(w, "Claude 費用", d);
+  costLayout(w, d, family, {
+    name: "Claude 費用", smallTitle: "Claude 費用", color: C.actual,
+    total: d.cost_usd || 0, noCache: d.cost_nocache_usd || 0, plan: SETTINGS.planUSD || 100, costs: c,
+  });
+}
+function antigravityCostPage(w, d, family) {
+  const x = d.antigravity;
+  if (x === undefined || (x && x.costs === undefined)) return oldData(w, "Antigravity 費用", d);
+  if (!x || !x.daily.length) return notice(w, d, "Antigravity 費用", new Color(ANTIGRAVITY), ...(x
+    ? ["還沒有 Antigravity 費用", "這台 Mac 還沒有可估算的本機對話紀錄，用 Antigravity 對話後就會出現。"]
+    : ["沒找到 Antigravity", "這台 Mac 沒找到 Antigravity（CLI 或 App）。安裝並使用後，下一次匯出就會出現。"]));
+  costLayout(w, d, family, {
+    name: "Antigravity 費用", smallTitle: "Antigravity 費用", color: new Color(ANTIGRAVITY), nameW: 132,
+    total: x.cost_usd || 0, noCache: x.cost_nocache_usd || 0, plan: SETTINGS.agyPlanUSD || 20, costs: x.costs,
+  });
 }
 
 // ---------- 通知、提醒事項、行事曆、版本檢查（每次腳本執行時順便做；任何一項失敗都不影響小工具） ----------
@@ -1033,8 +1056,10 @@ async function settingsPage(data) {
     toggle("refreshButton", "點標題列重新整理 ↻", "點小工具最上面那一列就地重畫，不必打開 Scriptable（iOS 17 以上）");
     action("主題：" + ({ default: "預設", warm: "暖橘漸層", night: "夜空" }[SETTINGS.theme] || "預設") + "（點一下切換）", null, () => {
       const order = ["default", "warm", "night"]; SETTINGS.theme = order[(order.indexOf(SETTINGS.theme) + 1) % order.length]; save(); });
-    action("費用頁比較的方案：$" + SETTINGS.planUSD + "／月（點一下切換 20／100／200）", "Pro $20、Max $100、Max $200", () => {
+    action("Claude 費用頁方案：$" + SETTINGS.planUSD + "／月（點一下切換 20／100／200）", "Pro $20、Max $100、Max $200", () => {
       const order = [20, 100, 200]; SETTINGS.planUSD = order[(order.indexOf(SETTINGS.planUSD) + 1) % order.length]; save(); });
+    action("Antigravity 費用頁方案：$" + SETTINGS.agyPlanUSD + "／月（點一下切換 20／250）", "Google AI Pro $20、AI Ultra $250", () => {
+      const order = [20, 250]; SETTINGS.agyPlanUSD = order[(order.indexOf(SETTINGS.agyPlanUSD) + 1) % order.length]; save(); });
     header("提醒事項與行事曆");
     toggle("weeklyReminder", "每週額度用到 " + SETTINGS.highAt + "% 時建提醒事項", "第一次會詢問提醒事項權限");
     toggle("calendarReset", "把每週額度重置時間寫進行事曆", "第一次會詢問行事曆權限");
@@ -1053,7 +1078,7 @@ async function settingsPage(data) {
 
 // ---------- 主程式 ----------
 const PAGES = [["各家", othersPage], ["Claude", usagePage], ["Claude 額度", limitsPage], ["Claude 費用", costPage], ["Codex", codexPage],
-  ["Antigravity", antigravityPage]];
+  ["Antigravity", antigravityPage], ["Antigravity 費用", antigravityCostPage]];
 // Page copies made by the Mac are named "AI Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
 const MAIN_SCRIPT = "AI Token 用量";
@@ -1067,6 +1092,7 @@ function pageFromName() {
 function pickPage(param) {
   const p = String(param || "").replace(/\s+/g, "").toLowerCase();
   if (p.includes("尺規") || p.includes("ruler")) return rulerPage;
+  if ((p.includes("antigravity") || p.includes("agy")) && (p.includes("費用") || p.includes("cost"))) return antigravityCostPage;
   if (p.includes("費用") || p.includes("cost")) return costPage;
   if (p.includes("antigravity") || p.includes("agy")) return antigravityPage;
   if (p.includes("codex")) return codexPage;

@@ -22,7 +22,7 @@ func TestExportAntigravityPresence(t *testing.T) {
 		os.MkdirAll(filepath.Join(e.home, ".gemini/antigravity-ide/brain/ide-conv/.system_generated/logs"), 0o755)
 		os.MkdirAll(e.state, 0o755)
 
-		got, err := exportAntigravity(e)
+		got, err := exportAntigravity(e, prices{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -31,6 +31,9 @@ func TestExportAntigravityPresence(t *testing.T) {
 		}
 		if _, err := os.Stat(filepath.Join(e.state, "antigravity-daily.csv")); !os.IsNotExist(err) {
 			t.Fatalf("expected no antigravity-daily.csv, got err=%v", err)
+		}
+		if _, err := os.Stat(filepath.Join(e.state, "gemini-prices.json")); !os.IsNotExist(err) {
+			t.Fatalf("expected no gemini-prices.json when absent, got err=%v", err)
 		}
 	})
 
@@ -47,7 +50,7 @@ func TestExportAntigravityPresence(t *testing.T) {
 			`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T04:00:00Z","content":"hi"}`+"\n",
 		), 0o644)
 
-		got, err := exportAntigravity(e)
+		got, err := exportAntigravity(e, prices{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,8 +61,14 @@ func TestExportAntigravityPresence(t *testing.T) {
 		if !bytes.Contains(b, []byte(`"daily":[]`)) || !bytes.Contains(b, []byte(`"models":[]`)) {
 			t.Fatalf("expected empty JSON arrays for daily and models, got %s", b)
 		}
+		if !bytes.Contains(b, []byte(`"costs":{"daily":[],"models":[],"months":[]`)) {
+			t.Fatalf("expected empty JSON arrays inside costs, got %s", b)
+		}
 		if _, err := os.Stat(filepath.Join(e.state, "antigravity-daily.csv")); !os.IsNotExist(err) {
 			t.Fatalf("expected no antigravity-daily.csv when 0 rows, got err=%v", err)
+		}
+		if _, err := os.Stat(filepath.Join(e.state, "gemini-prices.json")); !os.IsNotExist(err) {
+			t.Fatalf("expected no gemini-prices.json when fetchPrices is false, got err=%v", err)
 		}
 	})
 }
@@ -146,12 +155,15 @@ func TestExportAntigravityScanningAndLedger(t *testing.T) {
 		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:30:00Z","model":"ignored","input_tokens":9999}`+"\n",
 		oldMtime)
 
-	got, err := exportAntigravity(e)
+	got, err := exportAntigravity(e, prices{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got == nil {
 		t.Fatal("got nil")
+	}
+	if _, err := os.Stat(filepath.Join(e.state, "gemini-prices.json")); !os.IsNotExist(err) {
+		t.Fatalf("expected no gemini-prices.json when fetchPrices is false, got err=%v", err)
 	}
 
 	// Verify 182 days ending 2026-11-30.
@@ -189,15 +201,73 @@ func TestExportAntigravityScanningAndLedger(t *testing.T) {
 		got.Models[1][0] != "gemini-4-hydrogen-high" || got.Models[1][1] != int64(1000) {
 		t.Fatalf("Models = %+v", got.Models)
 	}
+	if got.CostUSD != 0 || got.CostNoCacheUSD != 0.01 {
+		t.Fatalf("CostUSD=%v CostNoCacheUSD=%v, want 0, 0.01", got.CostUSD, got.CostNoCacheUSD)
+	}
+	if len(got.Costs.Daily) != 30 || got.Costs.Daily[0][0] != "2026-11-01" || got.Costs.Daily[29][0] != "2026-11-30" {
+		t.Fatalf("Costs.Daily len=%d first=%v last=%v", len(got.Costs.Daily), got.Costs.Daily[0], got.Costs.Daily[29])
+	}
+	if len(got.Costs.Models) != 3 ||
+		got.Costs.Models[0][0] != "gemini-4-neon" ||
+		got.Costs.Models[1][0] != "gemini-4-hydrogen" ||
+		got.Costs.Models[2][0] != "gemini-3.5-flash-lite" {
+		t.Fatalf("Costs.Models = %+v", got.Costs.Models)
+	}
+	if len(got.Costs.Months) != 2 || got.Costs.Months[0] != ([3]any{"2026-10", 0.01, 1}) || got.Costs.Months[1] != ([3]any{"2026-11", 0.0, 3}) {
+		t.Fatalf("Costs.Months = %+v", got.Costs.Months)
+	}
+	if got.Costs.Prices.Source != "builtin" {
+		t.Fatalf("Costs.Prices.Source = %q, want builtin", got.Costs.Prices.Source)
+	}
 
 	// Re-running after deleting transcripts keeps all counts via antigravity-daily.csv ledger.
 	os.RemoveAll(filepath.Join(e.home, ".gemini"))
-	gotAfterClean, err := exportAntigravity(e)
+	gotAfterClean, err := exportAntigravity(e, prices{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if gotAfterClean.Lifetime != 3645 || gotAfterClean.Last30.Total != 2445 || gotAfterClean.Today.Total != 1665 {
 		t.Fatalf("after cleanup: %+v", gotAfterClean)
+	}
+}
+
+func TestSummarizeAntigravityCosts(t *testing.T) {
+	now := othersNow(t)
+	gp := prices{
+		base: map[string]price{
+			"gemini-4-neon":     {3, 3.75, 6, 0.15, 15},
+			"gemini-4-hydrogen": {1.5, 1.875, 3, 0.075, 7.5},
+		},
+		meta: priceMeta{Source: "official"},
+	}
+	cp := prices{
+		base: map[string]price{
+			"claude-sonnet-4-6": {3, 3.75, 6, 0.3, 15},
+		},
+	}
+	var rows ordered[rowKey, counts]
+	// 2M input ($6) + 1M output ($15) + 4M cache_read ($0.60) = $21.60; nocache = (6M*3 + 1M*15)/1e6 = $33.00
+	*rows.at(rowKey{"2026-11-30", "gemini-4-neon-xhigh", "CLI"}) = counts{2_000_000, 1_000_000, 0, 4_000_000, 1}
+	// 1M input ($1.50) + 1M output ($7.50) = $9.00; nocache = $9.00
+	*rows.at(rowKey{"2026-11-29", "gemini-4-hydrogen-high", "CLI"}) = counts{1_000_000, 1_000_000, 0, 0, 1}
+	// 1M input ($3) + 1M output ($15) = $18.00 (previous month)
+	*rows.at(rowKey{"2026-10-15", "claude-sonnet-4-6", "CLI"}) = counts{1_000_000, 1_000_000, 0, 0, 1}
+
+	got := summarizeAntigravity(now, &rows, gp, cp)
+	if got.CostUSD != 30.6 || got.CostNoCacheUSD != 42 {
+		t.Fatalf("CostUSD=%v CostNoCacheUSD=%v, want 30.6, 42", got.CostUSD, got.CostNoCacheUSD)
+	}
+	if len(got.Costs.Daily) != 30 || got.Costs.Daily[28][1] != 9.0 || got.Costs.Daily[29][1] != 21.6 {
+		t.Fatalf("Daily[28]=%v Daily[29]=%v", got.Costs.Daily[28], got.Costs.Daily[29])
+	}
+	if len(got.Costs.Models) != 2 || got.Costs.Models[0] != ([2]any{"gemini-4-neon", 21.6}) || got.Costs.Models[1] != ([2]any{"gemini-4-hydrogen", 9.0}) {
+		t.Fatalf("Costs.Models = %+v", got.Costs.Models)
+	}
+	if len(got.Costs.Months) != 2 || got.Costs.Months[0] != ([3]any{"2026-10", 18.0, 1}) || got.Costs.Months[1] != ([3]any{"2026-11", 30.6, 2}) {
+		t.Fatalf("Costs.Months = %+v", got.Costs.Months)
+	}
+	if got.Costs.Prices.Source != "official" {
+		t.Fatalf("Source = %q, want official", got.Costs.Prices.Source)
 	}
 }
 

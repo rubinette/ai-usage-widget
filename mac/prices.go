@@ -28,7 +28,28 @@ var builtinPrices = map[string][3]float64{
 	"claude-haiku-5-5": {0.1, 0.5, 0.1}, "claude-haiku-4-5": {1, 5, 0.1},
 }
 
-const priceURL = "https://platform.claude.com/docs/en/about-claude/pricing.md"
+const (
+	priceURL       = "https://platform.claude.com/docs/en/about-claude/pricing.md"
+	geminiPriceURL = "https://ai.google.dev/gemini-api/docs/pricing.md.txt"
+)
+
+// builtinGeminiPrices is the fallback when Google's Gemini API pricing page has never been read:
+// (input, output) per million tokens and the cache-hit multiplier.
+var builtinGeminiPrices = map[string][3]float64{
+	"gemini-4-carbon":        {4, 20, 0.05},
+	"gemini-4-argon":         {4, 20, 0.05},
+	"gemini-4-neon":          {3, 15, 0.05},
+	"gemini-4-hydrogen":      {1.5, 7.5, 0.05},
+	"gemini-3.8-flash":       {0.75, 3.75, 0.1},
+	"gemini-3.6-flash":       {0.75, 3.75, 0.1},
+	"gemini-3.5-flash-lite":  {0.3, 2.5, 0.1},
+	"gemini-3.1-flash-lite":  {0.25, 1.5, 0.1},
+	"gemini-3.1-pro-preview": {2, 12, 0.1},
+	"gemini-3-flash-preview": {0.5, 3, 0.1},
+	"gemini-2.5-pro":         {1.25, 10, 0.1},
+	"gemini-2.5-flash":       {0.3, 2.5, 0.1},
+	"gemini-2.5-flash-lite":  {0.1, 0.4, 0.1},
+}
 
 type prices struct {
 	base, long map[string]price
@@ -43,7 +64,7 @@ type priceMeta struct {
 	Error   *string `json:"error"`
 }
 
-// priceCache is api-prices.json.
+// priceCache is api-prices.json or gemini-prices.json.
 type priceCache struct {
 	Attempted     string           `json:"attempted,omitempty"`
 	Fetched       string           `json:"fetched,omitempty"`
@@ -54,10 +75,22 @@ type priceCache struct {
 	Error         *string          `json:"error"`
 }
 
-// loadPrices reads the pricing page at most once a day (once an hour after a failure) and keeps it in
-// api-prices.json. Without the page it keeps the last good prices; the built-in table fills in models they lack.
+// loadPrices reads Anthropic's pricing page at most once a day and keeps it in api-prices.json.
 func loadPrices(e env) prices {
-	path := filepath.Join(e.state, "api-prices.json")
+	return loadCachedPrices(e, "api-prices.json", priceURL, builtinPrices, parsePrices)
+}
+
+// loadGeminiPrices reads Google's Gemini API pricing page at most once a day and keeps it in gemini-prices.json.
+func loadGeminiPrices(e env) prices {
+	return loadCachedPrices(e, "gemini-prices.json", geminiPriceURL, builtinGeminiPrices, func(md string) (map[string]price, map[string]price, int64) {
+		return parseGeminiPrices(md, e.now)
+	})
+}
+
+// loadCachedPrices reads a pricing page at most once a day (once an hour after a failure) and keeps it in cacheName.
+// Without the page it keeps the last good prices; builtin fills in models they lack.
+func loadCachedPrices(e env, cacheName, url string, builtin map[string][3]float64, parse func(string) (map[string]price, map[string]price, int64)) prices {
+	path := filepath.Join(e.state, cacheName)
 	var cache priceCache
 	if b, err := os.ReadFile(path); err == nil {
 		decode(b, &cache)
@@ -71,8 +104,8 @@ func loadPrices(e env) prices {
 	}
 	if e.fetchPrices && age(cache.Fetched) > 24*time.Hour && age(cache.Attempted) > time.Hour {
 		cache.Attempted = e.now.Format(secondsLayout)
-		md, err := fetchPricing()
-		base, long, threshold := parsePrices(md)
+		md, err := fetchURL(url)
+		base, long, threshold := parse(md)
 		switch {
 		case err != nil: // offline, timeout, page moved: keep the last good prices
 			cache.Error = ptr(prefix(err.Error(), 200))
@@ -80,7 +113,7 @@ func loadPrices(e env) prices {
 			cache.Error = ptr(fmt.Sprintf("the pricing table could not be read (%d models)", len(base)))
 		default:
 			cache.Fetched, cache.Source, cache.Prices, cache.Long, cache.LongThreshold, cache.Error =
-				cache.Attempted, priceURL, base, long, threshold, nil
+				cache.Attempted, url, base, long, threshold, nil
 		}
 		if b, err := json.MarshalIndent(cache, "", " "); err == nil && os.WriteFile(path+".tmp", b, 0o644) == nil {
 			os.Rename(path+".tmp", path)
@@ -88,7 +121,7 @@ func loadPrices(e env) prices {
 	}
 	p := prices{base: map[string]price{}, long: cache.Long, longAt: cache.LongThreshold,
 		meta: priceMeta{Source: "builtin", Error: cache.Error}}
-	for k, v := range builtinPrices {
+	for k, v := range builtin {
 		in, out, hit := v[0], v[1], v[2]
 		p.base[k] = price{in, in * 1.25, in * 2, in * hit, out}
 	}
@@ -106,10 +139,10 @@ func loadPrices(e env) prices {
 
 func ptr[T any](v T) *T { return &v }
 
-// fetchPricing downloads the pricing page with the system's curl, which keeps an HTTP client out of this program
+// fetchURL downloads url with the system's curl, which keeps an HTTP client out of this program
 // and halves its size.
-func fetchPricing() (string, error) {
-	b, err := exec.Command("curl", "-fsS", "-L", "--max-time", "15", "-A", "ai-usage-widget", priceURL).Output()
+func fetchURL(url string) (string, error) {
+	b, err := exec.Command("curl", "-fsS", "-L", "--max-time", "15", "-A", "ai-usage-widget", url).Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
 		err = errors.New(strings.TrimSpace(string(exit.Stderr)))
@@ -170,4 +203,150 @@ rows:
 		}
 	}
 	return base, long, threshold
+}
+
+var (
+	geminiIDRe         = regexp.MustCompile(`id="([^"]+)"`)
+	geminiRowSepRe     = regexp.MustCompile(`(?m)^\s*---\s*$`)
+	geminiColSepRe     = regexp.MustCompile(`(?m)^\s*\*\s+`)
+	geminiDollarRe     = regexp.MustCompile(`\$([\d.,]+)`)
+	geminiStartRe      = regexp.MustCompile(`starting ([A-Z][a-z]+ \d{1,2}, \d{4})`)
+	geminiTierSuffixes = []string{"-xhigh", "-high", "-medium", "-low", "-minimal", "-tiered"}
+)
+
+// parseGeminiPrices reads the Standard paid-tier tables from ai.google.dev/gemini-api/docs/pricing.md.txt.
+// Scheduled "starting <Date>" prices take effect on or after now.
+func parseGeminiPrices(md string, now time.Time) (base, long map[string]price, threshold int64) {
+	base, long = map[string]price{}, map[string]price{}
+	for _, sec := range strings.Split("\n"+md, "\n## ")[1:] {
+		head, body, ok := strings.Cut(sec, "\n")
+		if !ok {
+			continue
+		}
+		m := geminiIDRe.FindStringSubmatch(head)
+		if m == nil || !strings.HasPrefix(m[1], "gemini-") {
+			continue
+		}
+		id := m[1]
+		if _, after, ok := strings.Cut(body, `{% tab title="Standard" %}`); ok {
+			body, _, _ = strings.Cut(after, `{% /tab %}`)
+		}
+		_, tbl, ok := strings.Cut(body, `{% table %}`)
+		if !ok {
+			continue
+		}
+		tbl, _, _ = strings.Cut(tbl, `{% /table %}`)
+		rows := geminiRowSepRe.Split(tbl, -1)
+		if len(rows) < 2 {
+			continue
+		}
+		var inBase, outBase, hitBase float64
+		var inLong, outLong, hitLong float64
+		var lt int64
+		var hasIn, hasOut, hasHit bool
+		for _, row := range rows[1:] {
+			cols := geminiColSepRe.Split(strings.TrimSpace(row), -1)
+			if len(cols) > 0 && cols[0] == "" {
+				cols = cols[1:]
+			}
+			if len(cols) < 3 {
+				continue
+			}
+			feat, paid := strings.TrimSpace(cols[0]), strings.TrimSpace(cols[2])
+			var t int64
+			switch {
+			case strings.HasPrefix(feat, "Input price"):
+				inBase, inLong, t, hasIn = parseGeminiCell(paid, now)
+			case strings.HasPrefix(feat, "Output price"):
+				outBase, outLong, t, hasOut = parseGeminiCell(paid, now)
+			case strings.HasPrefix(feat, "Context caching price"):
+				hitBase, hitLong, t, hasHit = parseGeminiCell(paid, now)
+			}
+			if t > lt {
+				lt = t
+			}
+		}
+		if hasIn && hasOut && hasHit && 0 < hitBase && hitBase <= inBase && inBase <= outBase {
+			base[id] = price{inBase, inBase, inBase, hitBase, outBase}
+			if 0 < hitLong && hitLong <= inLong && inLong <= outLong && lt > 0 {
+				long[id] = price{inLong, inLong, inLong, hitLong, outLong}
+				threshold = lt
+			}
+		}
+	}
+	return base, long, threshold
+}
+
+func parseGeminiCell(cell string, now time.Time) (base, long float64, longThreshold int64, ok bool) {
+	nowDay := now.Format(dateLayout)
+	var hasBase, hasLong bool
+	for _, line := range strings.Split(cell, "\n") {
+		low := strings.ToLower(line)
+		if strings.Contains(low, "storage price") ||
+			strings.Contains(low, "per image") ||
+			strings.Contains(low, "per 10s") ||
+			strings.Contains(low, "/min") ||
+			(strings.Contains(low, "(audio)") && !strings.Contains(low, "text")) {
+			continue
+		}
+		m := geminiDollarRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		v, err := strconv.ParseFloat(strings.ReplaceAll(m[1], ",", ""), 64)
+		if err != nil {
+			continue
+		}
+		started := false
+		if sm := geminiStartRe.FindStringSubmatch(line); sm != nil {
+			dt, err := time.Parse("January 2, 2006", sm[1])
+			if err != nil || nowDay < dt.Format(dateLayout) {
+				continue
+			}
+			started = true
+		}
+		if strings.Contains(low, "> 200k") {
+			if !hasLong || started {
+				long = v
+				longThreshold = 200000
+				hasLong = true
+			}
+		} else if !hasBase || started {
+			base = v
+			hasBase = true
+		}
+	}
+	return base, long, longThreshold, hasBase
+}
+
+func normalizeGeminiModel(model string) string {
+	for {
+		trimmed := false
+		for _, s := range geminiTierSuffixes {
+			if strings.HasSuffix(model, s) {
+				model = strings.TrimSuffix(model, s)
+				trimmed = true
+				break
+			}
+		}
+		if !trimmed {
+			return model
+		}
+	}
+}
+
+func lookupAgyPrice(model string, gp, cp prices) (norm string, pr price, ok bool) {
+	if pr, ok := gp.base[model]; ok {
+		return model, pr, true
+	}
+	norm = normalizeGeminiModel(model)
+	if pr, ok := gp.base[norm]; ok {
+		return norm, pr, true
+	}
+	if strings.HasPrefix(model, "claude-") {
+		if pr, ok := cp.base[model]; ok {
+			return model, pr, true
+		}
+	}
+	return norm, price{}, false
 }

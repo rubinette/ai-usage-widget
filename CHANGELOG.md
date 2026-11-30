@@ -1,5 +1,12 @@
 # 更新紀錄
 
+## 2026.11.30.12
+
+- **新增「Antigravity 費用」頁**：比照「Claude 費用」頁，依本機 `agy` CLI 對話逐字稿與 `antigravity-daily.csv` 帳本估算近 30 天、每日、各模型（扣除 `-xhigh`、`-high`、`-tiered` 等推論等級後綴後比對）與各月份的等值 API 費用，並與設定頁切換的 Google AI Pro $20／AI Ultra $250 月費比較倍數（預設 $20；Codex 因 `account/usage/read` 僅提供每日總 token 而維持只顯示用量與額度）。
+- **Gemini 官方牌價自動更新**：`mac/prices.go` 抽出共用的 `loadCachedPrices` 與 `fetchURL`，每天最多讀一次 Google Gemini API 官方定價頁（`https://ai.google.dev/gemini-api/docs/pricing.md.txt`）寫入執行檔旁的 `gemini-prices.json`（失敗改每小時重試，離線或失敗時沿用上次快取或內建 `builtinGeminiPrices`；Antigravity 不存在時不抓檔也不建快取）；支援解析預告調價日期（`starting <Date>`）與 `> 200k` 提示門檻，在 Antigravity 裡選用 Claude 模型時會退回 Anthropic 牌價表比對。
+- **iPhone 端共用版面與設定**：`ios/AI Token 用量.js` 將 `costPage` 抽為共用的 `costLayout`，新增 `antigravityCostPage`、`DEFAULTS.agyPlanUSD` 與設定頁方案切換列，並擴充 `modelName` 與 `rankBars` 支援 Gemini 模型名稱、較寬的模型欄位（132pt）與主題強調色；預覽器預設頁同步增為 7 頁，並補上 README 模擬圖與說明。
+- **驗證**：`cd mac && go test -count=1 ./...`（含 `TestParseGeminiPrices`、`TestNormalizeGeminiModel`、`TestSummarizeAntigravityCosts`、`TestExportAntigravityPresence`、`TestExportAntigravityScanningAndLedger`、`TestSkipPages` 與 golden test `full`／`fallback`）、`bash mac/build.sh` 與 `bash mac/build.sh --check` 全數通過。實測 `parseGeminiPrices` 直接解析即時官方頁面 `https://ai.google.dev/gemini-api/docs/pricing.md.txt`，成功讀出 14 個 Gemini 模型與 2 個長提示價。`node --check --input-type=module < "ios/AI Token 用量.js"` 通過，Node 基準腳本比對既有 38 組情境（含「Claude 費用」）widget 樹與 `DrawContext` 繪圖指令差異為 0 行，並實測 `Antigravity 費用` 路由、缺資料／舊版欄位提示與設定頁 7 頁清單。無頭 Chrome 預覽 7 頁 × 3 尺寸在 `320x568`、`375x667`、`375x812`、`402x874`、`466x678` 各 21 個小工具與鎖定畫面 3 個小工具全數 `title=done`、`over=0`，並檢視 3 張模擬圖確認模型名稱完整無裁切。
+
 ## 2026.11.30.11
 
 - **精簡為實用 6 頁（五個核心頁加「Claude 費用」）**：保留「各家」、「Claude」、「Claude 額度」、「Claude 費用」、「Codex」、「Antigravity」，移除「Claude 趣味」、「Claude 花絮」、「Claude 日曆」、「Claude 洞察」與「Claude 速度」5 個次要統計頁（其餘未變，鎖定畫面、Siri 語音摘要、設定頁與 API 牌價功能皆完整保留）。

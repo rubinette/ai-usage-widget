@@ -1,6 +1,18 @@
 {
  "antigravity": {
   "best_streak": 0,
+  "cost_nocache_usd": 0,
+  "cost_usd": 0,
+  "costs": {
+   "daily": [],
+   "models": [],
+   "months": [],
+   "prices": {
+    "error": null,
+    "fetched": null,
+    "source": "builtin"
+   }
+  },
   "daily": [],
   "last30": {
    "actual": 0,

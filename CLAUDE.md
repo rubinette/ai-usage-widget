@@ -70,9 +70,9 @@ launchctl kickstart -k gui/$(id -u)/ai-usage-widget.export
 2. 在 Scriptable 腳本清單等「**AI Token 用量**」出現（iCloud 同步可能 1–5 分鐘），點一下執行，選一頁預覽。
 3. 長按主畫面空白處 → 左上「＋」→ 搜尋 **Scriptable** → 選尺寸（建議「大」）→ 加入小工具。
 4. 長按新的小工具 →「編輯小工具」→ Script 從清單選頁面：「AI Token 用量」＝各家額度頁，「AI Token 用量・Claude」＝Claude 用量頁，
-   「AI Token 用量・Claude 額度／Claude 費用／Codex／Antigravity」＝各頁
-   （Mac 的背景匯出自動放好這 5 份頁面腳本）。不需要填 Parameter。「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的額度，
-   這台 Mac 有登入過的 `codex` 或 `agy` 才有後兩家；「Antigravity」頁讀這台 Mac 的 `agy` CLI 本機對話紀錄。
+   「AI Token 用量・Claude 額度／Claude 費用／Codex／Antigravity／Antigravity 費用」＝各頁
+   （Mac 的背景匯出自動放好這 6 份頁面腳本）。不需要填 Parameter。「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的額度，
+   這台 Mac 有登入過的 `codex` 或 `agy` 才有後兩家；「Antigravity」與「Antigravity 費用」頁讀這台 Mac 的 `agy` CLI 本機對話紀錄。
 5. 想看多頁：加多個小工具疊成「智慧型堆疊」，上下滑切換。
 6. 選用：鎖定畫面小工具（長按鎖定畫面 → 自訂 → 加 Scriptable 小工具）、Siri 語音摘要（見 README「Siri 語音摘要」）。
 
@@ -122,7 +122,7 @@ ai-usage-widget export（launchd 每 5 分鐘）→ iCloud Scriptable/ai-usage.j
   所以頁面讀新欄位時要能處理沒有該欄位的情況（例：`costPage` 沒有 `d.costs` 就改顯示 `oldData`）。
 - `export`（`export.go`）：掃 `~/.claude/projects/**/*.jsonl`（同一則回覆可能出現在多行，用 message id＋request id 去重），
   與 `usage-daily.csv` 帳本合併（每列取較大值，逐字稿被清掉後歷史仍在），再組 `summary`。
-  帳本、`api-prices.json`（`prices.go`：每天最多用 `curl` 抓一次官方定價頁，失敗退回內建 `builtinPrices`）都放在**執行檔旁邊**。
+  帳本、`api-prices.json` 與 `gemini-prices.json`（`prices.go`：每天最多用 `curl` 抓一次官方定價頁，失敗退回內建 `builtinPrices`／`builtinGeminiPrices`）都放在**執行檔旁邊**。
   排行榜用 `ordered`（記得插入順序的 map）排序，同分時依第一次出現的順序；資料夾依名稱順序讀（舊的 Python 版跟著 APFS 的雜湊順序，同分時每台 Mac 結果不同）。這兩點決定同分時誰排前面，改了 golden test 會變。
 - 逐字稿是外部格式：每行解碼到只含需要欄位的 struct，用 `decode()` 容忍個別欄位型別不符（保留其他欄位），不要改成嚴格解碼。
 - 額度都靠各家自己的 CLI，本程式不碰登入：Claude 是 `planLimits()`（`limits.go`），ChatGPT 與 Antigravity 是 `otherPlans()`（`others.go`，寫進 `others`，「各家」頁）。
@@ -132,11 +132,11 @@ ai-usage-widget export（launchd 每 5 分鐘）→ iCloud Scriptable/ai-usage.j
 - Codex 每天的 token 數（`codex` 欄位，「Codex」頁）來自同一次 `codex app-server` 的 `account/usage/read`，是 OpenAI 對整個帳號的統計。
   不讀本機的 `~/.codex/sessions`：結束的對話是 zstd 壓縮檔（Go 標準函式庫沒有解壓縮器），只有這台 Mac 的用量，
   而且 Codex Desktop 會把 Claude Code 的對話匯入成同樣格式的檔案，照算會重複。代價是統計晚一到兩天、日期以 UTC 劃分。
-- Antigravity 每天的 token 數（`antigravity` 欄位，「Antigravity」頁）來自本機 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
-  的 `PLANNER_RESPONSE`（`agy` 沒有伺服器端每日 token 統計介面；子代理各自成檔不重複、`/fork` 依 step/時間/模型/token 去重），並與執行檔旁的 `antigravity-daily.csv` 帳本合併保留歷史。
+- Antigravity 每天的 token 數與 API 估價（`antigravity` 欄位，「Antigravity」與「Antigravity 費用」頁）來自本機 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
+  的 `PLANNER_RESPONSE`（`agy` 沒有伺服器端每日 token 統計介面；子代理各自成檔不重複、`/fork` 依 step/時間/模型/token 去重），並與執行檔旁的 `antigravity-daily.csv` 帳本合併保留歷史；費用依 `gemini-prices.json`（與 Claude 模型的 `api-prices.json`）估算後放進 `antigravity.costs`。
 - `install.sh` 把 `mac/ai-usage-widget` 和 `.js` **複製**到 `~/.ai-usage-widget/`（先複製成新檔再改名、拿掉下載的隔離標記），
   再裝 `export` LaunchAgent（並自動遷移舊版 `~/.claude/token-usage/` 與 `claude-usage-*` 設定）。改了 repo 裡的檔案，背景服務還是跑舊的，要重跑 `bash install.sh`。
-- 頁面：一份腳本畫六頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
+- 頁面：一份腳本畫七頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
   「AI Token 用量・<頁名>.js」是每次匯出從主腳本複製的（`copyScripts`，內容不同才重寫），所以一鍵更新只改主腳本，其他頁等下一次匯出才跟上。
   沒填 Parameter 的主腳本是「各家」頁；顯示 Claude Code 資料的頁名都有「Claude」。`pickPage()` 先比對特定頁、最後才比對 `claude`，
   所以「Claude 額度」是額度頁、只有「Claude」才是用量頁。改過的頁名放進 `export.go` 的 `retiredPages`，匯出時會刪掉舊名的複本。
@@ -184,7 +184,7 @@ cp "ios/AI Token 用量.js" tools/preview/w.js
 cd tools/preview && python3 -m http.server 8765   # 開 http://127.0.0.1:8765/?data=sample.json
 ```
 
-- 預設畫各家、Claude、Claude 額度、Claude 費用、Codex、Antigravity 6 頁。指定部分頁面加 `&pages=Claude,Claude 額度`，空字串代表主腳本的各家頁。
+- 預設畫各家、Claude、Claude 額度、Claude 費用、Codex、Antigravity、Antigravity 費用 7 頁。指定部分頁面加 `&pages=Claude,Claude 額度`，空字串代表主腳本的各家頁。
   `&only=small|medium|large`、`&lock=1`（鎖定畫面）、`&screen=393x852`、`&theme=`、`&shot=1`（只畫小工具、不加說明，README 的圖這樣截）。
 - 內容超出小工具寬或高時會加紅框，說明文字會出現「⚠ 寬了／超出 N px」，這就是要修的地方。畫完後 `document.title` 會變成 `done`。
 
@@ -201,8 +201,8 @@ cd tools/preview && python3 -m http.server 8765   # 開 http://127.0.0.1:8765/?d
 
 ## 使用者想改版面時
 
-版面在 `ios/AI Token 用量.js`，每頁一個函式（`usagePage`…`costPage`，鎖定畫面是 `lockPage`）；大尺寸用 `BIG` 與 `S(小, 大)` 切換字級。
-Claude、Codex、Antigravity 三個用量頁共用 `usageLayout`（各頁函式只整理資料），改一頁的版面三頁一起變。
+版面在 `ios/AI Token 用量.js`，每頁一個函式（`usagePage`…`costPage`、`antigravityCostPage`，鎖定畫面是 `lockPage`）；大尺寸用 `BIG` 與 `S(小, 大)` 切換字級。
+Claude、Codex、Antigravity 三個用量頁共用 `usageLayout`，Claude、Antigravity 兩個費用頁共用 `costLayout`（各頁函式只整理資料），改一頁的版面共用頁一起變。
 改完先用上面的預覽器給使用者看，確認後再部署。
 
 部署：把 `.js` 複製到 `~/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents/` 與 `~/.ai-usage-widget/`，
