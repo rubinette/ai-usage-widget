@@ -141,8 +141,8 @@ function shrink(root) {
     const need = () => { const c = t.cloneNode(true);
       c.style.cssText += ";position:absolute;visibility:hidden;width:max-content;max-width:none;overflow:visible";
       document.body.appendChild(c); const w = c.getBoundingClientRect().width; c.remove(); return w; };
-    // clientWidth is rounded to whole pixels, so it can call text that fits too wide.
-    while (need() > t.getBoundingClientRect().width + 0.5 && s > base * min) { s -= 0.25; t.style.fontSize = s + "px"; } });
+    // Compare fractional widths with a hair of slack: a 0.5 px allowance let 「Antigravity」 overflow by 0.48 px and end in 「…」.
+    while (need() > t.getBoundingClientRect().width + 0.05 && s > base * min) { s -= 0.25; t.style.fontSize = s + "px"; } });
 }
 
 const src = await (await fetch("w.js?" + Date.now())).text();

@@ -10,8 +10,8 @@ const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "ai-usage.json");
 
 // ---------- 共用 ----------
-// Large widgets use bigger type and more room (set in build()).
-let BIG = false;
+// Large widgets use bigger type and more room; small ones have the least (both set in build()).
+let BIG = false, SMALL = false;
 const S = (small, big) => BIG ? big : small;
 const C = {
   bg: Color.dynamic(new Color("#faf9f5"), new Color("#1f1e1d")),
@@ -27,7 +27,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.7";
+const VERSION = "2026.11.30.8";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -236,12 +236,15 @@ function canTick(x) {
   return ms > 0 && ms < 86400000;
 }
 // Plain text, worked out when the widget is drawn. (A live relative date follows the phone's region
-// format and came out as 「20 min, 44 sec前」.)
+// format and came out as 「20 min, 44 sec前」.) A small widget shows the clock time instead (「16:27」):
+// 「4 分鐘前」 left no room for a long title such as 「Antigravity」 on a 130 pt wide small widget.
 function ageLabel(stack, d, size) {
   const gen = new Date(d.generated);
   const mins = Math.max(0, Math.round((Date.now() - gen.getTime()) / 60000));
   const color = mins > 90 ? C.warn : C.dim;
-  const text = mins < 1 ? "剛剛" : mins < 60 ? mins + " 分鐘前" : mins < 1440 ? Math.floor(mins / 60) + " 小時前" : shortTime(d.generated);
+  const clock = () => { const df = new DateFormatter(); df.dateFormat = "HH:mm"; return df.string(gen); };
+  const text = SMALL && mins < 1440 ? clock()
+    : mins < 1 ? "剛剛" : mins < 60 ? mins + " 分鐘前" : mins < 1440 ? Math.floor(mins / 60) + " 小時前" : shortTime(d.generated);
   label(stack, text, size, color);
 }
 
@@ -1494,6 +1497,7 @@ function build(page, data, family) {
   // iPad extra large sizes (9): use the roomy large layout; it sits centred in the wider widget.
   if (family === "extraLarge" || family === "extraLargePortrait") family = "large";
   BIG = family === "large";
+  SMALL = family === "small";
   const w = newWidget();
   if (!String(family).startsWith("accessory")) {  // the lock screen keeps the system's own background
     if (!applyTheme(w)) w.backgroundColor = C.bg;  // a gradient theme sets its own background
