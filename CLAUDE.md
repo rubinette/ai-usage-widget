@@ -75,8 +75,9 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 1. iPhone 從 App Store 安裝 **Scriptable**（免費），打開一次；設定 → Apple 帳號 → iCloud → iCloud 雲碟要開著。
 2. 在 Scriptable 腳本清單等「**Claude Token 用量**」出現（iCloud 同步可能 1–5 分鐘），點一下執行，選一頁預覽。
 3. 長按主畫面空白處 → 左上「＋」→ 搜尋 **Scriptable** → 選尺寸（建議「大」）→ 加入小工具。
-4. 長按新的小工具 →「編輯小工具」→ Script 從清單選頁面：「Claude Token 用量」＝用量頁，「Claude Token 用量・趣味／更多／狀態／寵物／額度／日曆／洞察／速度／費用」＝各頁
-   （Mac 的背景匯出自動放好這 9 份頁面腳本）。不需要填 Parameter。
+4. 長按新的小工具 →「編輯小工具」→ Script 從清單選頁面：「Claude Token 用量」＝用量頁，「Claude Token 用量・趣味／更多／狀態／寵物／額度／各家／日曆／洞察／速度／費用」＝各頁
+   （Mac 的背景匯出自動放好這 10 份頁面腳本）。不需要填 Parameter。「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的額度，
+   這台 Mac 有登入過的 Codex 或 `agy` 才有後兩家。
 5. 想看多頁：加多個小工具疊成「智慧型堆疊」，上下滑切換。
 6. 選用：鎖定畫面小工具（長按鎖定畫面 → 自訂 → 加 Scriptable 小工具）、Siri 語音摘要（見 README「Siri 語音摘要」）。
 
@@ -86,7 +87,8 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 
 - **不要從終端機直接執行 `claude-usage-widget export` 寫 iCloud 的 `claude-usage.json`。** 由互動 shell 建立的 iCloud 檔，之後背景服務可能永遠卡在開檔。
   要重跑匯出用上面的 `launchctl kickstart`；要手動測試加 `USAGE_WIDGET_DIR=/tmp/某資料夾` 寫到別處。
-- 不讀取、不印出任何登入憑證或 token；額度只透過 `claude -p /usage --no-session-persistence` 取得。
+- 不讀取、不印出任何登入憑證或 token；額度只透過各家自己的 CLI 取得：`claude -p /usage --no-session-persistence`、
+  `codex app-server` 的 `account/rateLimits/read`、`agy -p /usage`。
 - 只動這個工具自己的檔案：`~/.claude/token-usage/`、`~/Library/LaunchAgents/claude-usage-widget.*.plist`、
   Scriptable 資料夾裡的 `Claude Token 用量.js` 與 `claude-usage.json`。不要改使用者其他的 LaunchAgent 或系統設定。
 - 不要替使用者在 App Store 下載、登入或購買任何東西；iPhone 上的步驟由使用者自己做。
@@ -103,6 +105,8 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 | 「狀態」「寵物」頁是空的 | 只用終端機 CLI、沒用 Claude Desktop 時正常 |
 | 通知沒跳出來 | Scriptable 開在前景時 iOS 不跳橫幅（測試通知已改成 5 秒後送出）；開著專注模式時通知會收進「專注模式期間」，請使用者把 Scriptable 加進該專注模式允許的 App。設定頁「查看已排定與已送出的通知」可確認有沒有排上 |
 | 背景匯出上次失敗，`export.log` 寫「卡住超過 2 分鐘」 | macOS 在等使用者允許 `claude-usage-widget` 取用 iCloud 雲碟的檔案：請使用者找螢幕上的授權視窗按「允許」，再用上面的 `launchctl kickstart` 重跑 |
+| 「各家」頁的 ChatGPT 或 Antigravity 寫「這次沒讀到額度」 | 這台 Mac 找到了 Codex 或 `agy`，但查詢失敗，原因在 `export.log`。通常是沒登入：請使用者在終端機執行 `codex` 或 `agy` 登入一次 |
+| 「各家」頁只有 Claude | 這台 Mac 沒有 Codex（ChatGPT App 內建或 `codex` CLI）也沒有 `agy`，正常 |
 | 要移除 | `bash uninstall.sh`，再請使用者在 iPhone 刪掉小工具與腳本 |
 
 # 開發（維護者）
@@ -126,9 +130,13 @@ claude-usage-widget export（launchd 每 5 分鐘）─────────�
   排行榜用 `ordered`（記得插入順序的 map）排序，同分時依第一次出現的順序；資料夾依名稱順序讀（舊的 Python 版跟著 APFS 的雜湊順序，同分時每台 Mac 結果不同）。這兩點決定同分時誰排前面，改了 golden test 會變。
 - `liveSessions()`（`sessions.go`，「狀態」「寵物」頁）讀 Claude Desktop 內部的 session 檔，App 改版就可能壞，所以讀不懂的紀錄一律略過，不能讓整次匯出失敗。
 - 逐字稿是外部格式：每行解碼到只含需要欄位的 struct，用 `decode()` 容忍個別欄位型別不符（保留其他欄位），不要改成嚴格解碼。
+- 額度都靠各家自己的 CLI，本程式不碰登入：Claude 是 `planLimits()`（`limits.go`），ChatGPT 與 Antigravity 是 `otherPlans()`（`others.go`，寫進 `others`，「各家」頁）。
+  Claude 的額度留在 `limits`，不併進 `others`：舊版手機腳本把 `limits` 全當成 Claude 的，還會找「5 小時」這個標籤。
+  找不到 CLI 就不列；找到但失敗就列一筆空的 `limits`，手機顯示「這次沒讀到」。CLI 依 `findCLI()` 的順序找（launchd 的 PATH 只有系統路徑）。
+  golden test 的每個 case 都要在 `home/.local/bin/` 放 `claude`、`codex`、`agy` 三個替身，少一個就會跑到開發者 Mac 上真的 CLI。
 - `install.sh` 把 `mac/claude-usage-widget` 和 `.js` **複製**到 `~/.claude/token-usage/`（先複製成新檔再改名、拿掉下載的隔離標記），
   再裝三個 LaunchAgent（`export`、`heartbeat`、`keepawake`＝`caffeinate -s`）。改了 repo 裡的檔案，背景服務還是跑舊的，要重跑 `bash install.sh`。
-- 頁面：一份腳本畫十頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
+- 頁面：一份腳本畫十一頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
   「Claude Token 用量・<頁名>.js」是每次匯出從主腳本複製的（`copyScripts`，內容不同才重寫），所以一鍵更新只改主腳本，其他頁等下一次匯出才跟上。
 - **新增一頁要改**：頁面函式、`PAGES`、`pickPage()`、`export.go` 的 `pages` 清單、腳本開頭註解、README 頁面表與模擬圖、本檔 iPhone 步驟第 4 步。
 - **預覽器 `tools/preview/index.html` 自己實作了一套假的 Scriptable API**（`ListWidget`、`DrawContext`、`FileManager`、`Device`、`Script`…）。
@@ -174,7 +182,7 @@ cp "ios/Claude Token 用量.js" tools/preview/w.js
 cd tools/preview && python3 -m http.server 8765   # 開 http://127.0.0.1:8765/?data=sample.json
 ```
 
-- 預設只畫前 6 頁（用量～額度）。其他頁加 `&pages=日曆,洞察,速度,費用`，空字串代表用量頁。
+- 預設只畫前 6 頁（用量～額度）。其他頁加 `&pages=各家,日曆,洞察,速度,費用`，空字串代表用量頁。
   `&only=small|medium|large`、`&lock=1`（鎖定畫面）、`&screen=393x852`、`&theme=`、`&shot=1`（只畫小工具、不加說明，README 的圖這樣截）。
 - 內容超出小工具寬或高時會加紅框，說明文字會出現「⚠ 寬了／超出 N px」，這就是要修的地方。畫完後 `document.title` 會變成 `done`。
 

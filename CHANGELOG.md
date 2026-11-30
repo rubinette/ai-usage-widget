@@ -1,5 +1,21 @@
 # 更新紀錄
 
+## 2026.11.30.1
+
+- **新頁「各家」**：並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的 5 小時與每週額度和重置時間。
+  Script 選「Claude Token 用量・各家」，或在 Parameter 填「各家」。小尺寸是一張百分比表，最下面寫用得最多的那一項何時重置；
+  中尺寸每家一列；大尺寸每家各列出每個額度的進度條與倒數。Antigravity 依模型分 Gemini、Claude／GPT 兩組。
+- Mac 端每次匯出時，用 Codex 與 Antigravity 自己的 CLI 讀額度（`codex app-server` 的 `account/rateLimits/read`、`agy -p /usage`），
+  寫進 `claude-usage.json` 的新欄位 `others`。本工具不讀它們的登入資料。Mac 沒有哪一家就不列；有但讀不到時，那一家顯示「這次沒讀到額度」，原因寫在 `export.log`。
+  Codex 依序找 `~/.local/bin`、ChatGPT App 內建的那一份、Homebrew。npm 裝的 `codex` 是 node 腳本，背景服務可能找不到 node，所以排在後面。
+- `doctor.sh` 多一行「其他方案額度」。
+- 預覽器修正：放得下的單行字不再被縮小，多行字不再一律縮到最小。README 的「各家」模擬圖因此和手機一致。
+- 更新：手機用一鍵更新；Mac 端 `git pull` 後重跑 `bash install.sh`（加上你原本用的選項）。只更新手機的話，「各家」頁會寫「這份資料還沒有這一頁」，等 Mac 端也更新。
+- 驗證：Go 單元測試涵蓋兩家 CLI 輸出的解析（視窗標籤、剩餘與已用的換算、沒用過的組別不給重置時間、錯誤回覆、看不懂的行），
+  golden test 的 `full`、`fallback` 兩個案例加上 codex、agy 替身（讀得到、讀不到各一），新增的只有 `others` 欄位與「各家」頁面腳本。
+  這台 Mac 實裝後由 launchd 跑匯出：exit 0，`others` 有 ChatGPT Plus（5 小時 7%、每週 15%）與 Antigravity 兩組，doctor 通過（exit 0），
+  沒有留下 codex 或 agy 的程序。預覽器在 402×874 與 466×678 兩種螢幕、三種尺寸、各種資料狀態下都沒有紅框；原有十頁的畫面與改版前逐像素相同。
+
 ## 2026.11.30（Mac 端改用 Go）
 
 - **Mac 端改寫成 Go，不再需要 Python。** 用量匯出、心跳與 `doctor.sh` 的資料檢查合成一個執行檔 `mac/claude-usage-widget`
