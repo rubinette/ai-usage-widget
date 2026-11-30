@@ -19,6 +19,7 @@ func check(path string, now time.Time) int {
 		} `json:"last30"`
 		Limits    []limit        `json:"limits"`
 		Others    []otherPlan    `json:"others"`
+		Codex     *codexUsage    `json:"codex"`
 		Heartbeat map[string]any `json:"heartbeat"`
 	}
 	b, err := os.ReadFile(path)
@@ -69,6 +70,20 @@ func check(path string, now time.Time) int {
 	for _, name := range failed {
 		fmt.Printf("[--] %s 這次沒讀到額度\n", name)
 	}
+	switch c := d.Codex; {
+	case c == nil:
+	case len(c.Daily) == 0:
+		fmt.Println("[OK] Codex 用量：還沒有紀錄")
+	default:
+		var total float64
+		for _, x := range c.Daily[max(0, len(c.Daily)-30):] {
+			n, _ := x[1].(float64)
+			total += n
+		}
+		last, _ := c.Daily[len(c.Daily)-1][0].(string)
+		day, _ := time.Parse(dateLayout, last)
+		fmt.Printf("[OK] Codex 用量：近 30 天 %s token（統計到 %s）\n", largeCount(total), day.Format("1/2"))
+	}
 	if hb := d.Heartbeat; len(hb) > 0 {
 		say := func(key, yes, no string) string {
 			if v, _ := hb[key].(bool); v {
@@ -83,4 +98,15 @@ func check(path string, now time.Time) int {
 		return 1
 	}
 	return 0
+}
+
+// largeCount writes n the way Chinese counts large numbers: "1.2 億", "226 萬".
+func largeCount(n float64) string {
+	switch {
+	case n >= 1e8:
+		return fmt.Sprintf("%.1f 億", n/1e8)
+	case n >= 1e4:
+		return fmt.Sprintf("%.0f 萬", n/1e4)
+	}
+	return fmt.Sprintf("%.0f", n)
 }

@@ -35,28 +35,43 @@ const chatGPTCodex = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin
 
 const cliTimeout = 30 * time.Second
 
-// otherPlans reads ChatGPT's limits through Codex and Antigravity's through agy. A tool whose CLI is not on this Mac
-// is left out; one whose CLI fails gets an entry with no limits, so the widget can say it could not read them.
-func otherPlans(e env) []otherPlan {
+// otherPlans reads ChatGPT's limits and the Codex account's daily usage through Codex, and Antigravity's limits
+// through agy. A tool whose CLI is not on this Mac is left out; one whose CLI fails gets an entry with no limits, so
+// the widget can say it could not read them. The usage is nil when there is no Codex or it could not be read.
+func otherPlans(e env) ([]otherPlan, *codexUsage) {
 	plans := []otherPlan{}
-	for _, t := range []struct {
-		name, cli string
-		read      func(cli string, now time.Time) ([]otherPlan, error)
-	}{
-		{"ChatGPT", findCLI(e.home, "codex", chatGPTCodex), codexLimits},
-		{"Antigravity", findCLI(e.home, "agy"), agyLimits},
-	} {
-		if t.cli == "" {
-			continue
+	var usage *codexUsage
+	failed := func(what, cli string, err error) {
+		fmt.Fprintf(os.Stderr, "other_plans: %s (%s): %v\n", what, cli, err)
+	}
+	if codex := findCLI(e.home, "codex", chatGPTCodex); codex != "" {
+		limitsReply, usageReply, noReply := codexSession(codex)
+		chatGPT, err := otherPlan{}, noReply
+		if limitsReply != nil {
+			chatGPT, err = parseCodexLimits(limitsReply, e.now)
 		}
-		got, err := t.read(t.cli, e.now)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "other_plans: %s (%s): %v\n", t.name, t.cli, err)
-			got = []otherPlan{{Name: t.name, Limits: []limit{}}}
+			failed("ChatGPT", codex, err)
+			chatGPT = otherPlan{Name: "ChatGPT", Limits: []limit{}}
+		}
+		plans = append(plans, chatGPT)
+		err = noReply
+		if usageReply != nil {
+			usage, err = parseCodexUsage(usageReply, e.now)
+		}
+		if err != nil {
+			failed("Codex usage", codex, err)
+		}
+	}
+	if agy := findCLI(e.home, "agy"); agy != "" {
+		got, err := agyLimits(agy, e.now)
+		if err != nil {
+			failed("Antigravity", agy, err)
+			got = []otherPlan{{Name: "Antigravity", Limits: []limit{}}}
 		}
 		plans = append(plans, got...)
 	}
-	return plans
+	return plans, usage
 }
 
 // cliCommand prepares a run of another tool's CLI: in a new empty working directory (agy treats its working directory
@@ -76,58 +91,62 @@ func cliCommand(ctx context.Context, cli string, args ...string) (*exec.Cmd, err
 	return cmd, nil
 }
 
-// The JSON-RPC requests to `codex app-server`, one per line: initialize, then the account's rate limits (id 2).
+// The JSON-RPC requests to `codex app-server`, one per line: initialize, then the account's rate limits (id 2) and its
+// daily token usage (id 3).
 const codexRequests = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-usage-widget","version":"1"}}}
 {"jsonrpc":"2.0","method":"initialized"}
 {"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read"}
+{"jsonrpc":"2.0","id":3,"method":"account/usage/read"}
 `
 
-// codexLimits asks `codex app-server` for the ChatGPT plan's rate limits. The server answers in about a second, but
-// only while its input is open (it exits at end of input without answering), so it is stopped after the reply.
-func codexLimits(codex string, now time.Time) ([]otherPlan, error) {
+// codexSession sends codexRequests to `codex app-server` and returns its replies to the rate limits and the usage
+// requests. The server answers in about a second, but only while its input is open (it exits at end of input without
+// answering), so it is stopped once both replies came. A reply that did not come is nil, and err says why.
+func codexSession(codex string) (limits, usage []byte, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cliTimeout)
 	defer cancel()
 	cmd, err := cliCommand(ctx, codex, "app-server")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer os.RemoveAll(cmd.Dir)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	io.WriteString(stdin, codexRequests) // a server that is gone shows up below as no reply
-	var reply []byte
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(nil, 1<<22)
-	for reply == nil && sc.Scan() {
+	for (limits == nil || usage == nil) && sc.Scan() {
 		var m struct {
 			ID json.RawMessage `json:"id"`
 		}
-		if json.Unmarshal(sc.Bytes(), &m) == nil && string(m.ID) == "2" {
-			reply = bytes.Clone(sc.Bytes())
+		if json.Unmarshal(sc.Bytes(), &m) != nil {
+			continue
+		}
+		switch string(m.ID) {
+		case "2":
+			limits = bytes.Clone(sc.Bytes())
+		case "3":
+			usage = bytes.Clone(sc.Bytes())
 		}
 	}
 	cmd.Cancel()
 	waitErr := cmd.Wait()
 	switch {
-	case reply != nil:
-		p, err := parseCodexLimits(reply, now)
-		if err != nil {
-			return nil, err
-		}
-		return []otherPlan{p}, nil
+	case limits != nil && usage != nil:
+		return limits, usage, nil
 	case ctx.Err() != nil:
-		return nil, fmt.Errorf("no reply in %v", cliTimeout)
+		return limits, usage, fmt.Errorf("no reply in %v", cliTimeout)
 	}
-	return nil, fmt.Errorf("exited without replying (%v)", waitErr)
+	return limits, usage, fmt.Errorf("exited without replying (%v)", waitErr)
 }
 
 // parseCodexLimits reads app-server's reply to account/rateLimits/read. rateLimits.primary and .secondary are the
@@ -185,6 +204,78 @@ func codexWindow(mins int) string {
 		return fmt.Sprintf("%d 天", mins/1440)
 	}
 	return strconv.FormatFloat(float64(mins)/60, 'f', -1, 64) + " 小時"
+}
+
+// codexUsage is the Codex account's daily token counts, as OpenAI counts them across every device: UTC days, the
+// newest a day or two behind. Daily is calendarDays [date, tokens] pairs, oldest first, or [] when there is no use at
+// all. The other numbers are null when the reply leaves them out.
+type codexUsage struct {
+	Daily      [][2]any `json:"daily"`
+	Lifetime   *int64   `json:"lifetime"`
+	Peak       *int64   `json:"peak"`        // the most tokens in one day
+	Streak     *int64   `json:"streak"`      // days in a row with use, up to the newest day
+	BestStreak *int64   `json:"best_streak"` // the longest such run
+}
+
+// parseCodexUsage reads app-server's reply to account/usage/read: a summary and one bucket per day with use, in no
+// promised order. A bucket whose date it cannot read is skipped. Daily ends at the newest bucket or two days before
+// today (UTC), whichever is later: the server's statistics lag up to two days, so a day after the newest bucket counts
+// as unused only once it is older than that, and a pause in using Codex shows as zeros instead of moving the end back.
+func parseCodexUsage(line []byte, now time.Time) (*codexUsage, error) {
+	var r struct {
+		Result *struct {
+			Summary struct {
+				LifetimeTokens    *int64 `json:"lifetimeTokens"`
+				PeakDailyTokens   *int64 `json:"peakDailyTokens"`
+				CurrentStreakDays *int64 `json:"currentStreakDays"`
+				LongestStreakDays *int64 `json:"longestStreakDays"`
+			} `json:"summary"`
+			DailyUsageBuckets []struct {
+				StartDate string `json:"startDate"`
+				Tokens    int64  `json:"tokens"`
+			} `json:"dailyUsageBuckets"`
+		} `json:"result"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(line, &r); err != nil {
+		return nil, err
+	}
+	if r.Error != nil {
+		return nil, fmt.Errorf("error reply: %s", r.Error.Message)
+	}
+	if r.Result == nil {
+		return nil, errors.New("no result in the reply")
+	}
+	sm := r.Result.Summary
+	u := &codexUsage{Daily: [][2]any{}, Lifetime: sm.LifetimeTokens, Peak: sm.PeakDailyTokens,
+		Streak: sm.CurrentStreakDays, BestStreak: sm.LongestStreakDays}
+	perDay := map[string]int64{}
+	var newest time.Time
+	for _, b := range r.Result.DailyUsageBuckets {
+		day, err := time.Parse(dateLayout, b.StartDate)
+		if err != nil {
+			continue
+		}
+		perDay[b.StartDate] += b.Tokens
+		if day.After(newest) {
+			newest = day
+		}
+	}
+	if newest.IsZero() {
+		return u, nil
+	}
+	y, m, d := now.UTC().Date()
+	end := time.Date(y, m, d-2, 0, 0, 0, 0, time.UTC)
+	if newest.After(end) {
+		end = newest
+	}
+	for n := calendarDays - 1; n >= 0; n-- {
+		day := end.AddDate(0, 0, -n).Format(dateLayout)
+		u.Daily = append(u.Daily, [2]any{day, perDay[day]})
+	}
+	return u, nil
 }
 
 // agyLimits runs Antigravity's /usage command, which exits by itself in about 2.5 seconds and does not start a

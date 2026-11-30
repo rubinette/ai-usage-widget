@@ -11,11 +11,16 @@ while IFS= read -r line; do
     ready=1
     echo '{"id":'"$id"',"result":{"userAgent":"claude-usage-widget/0.171.0 (Mac OS 27.2.1; arm64)","codexHome":"/Users/me/.codex","platformFamily":"unix","platformOs":"macos"}}'
     echo '{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"Mac"},"emittedAtMs":1796021045000}' ;;
-  *'"method":"account/rateLimits/read"'*)
+  *'"method":"account/'*)
     if [ -z "$ready" ]; then
       echo '{"error":{"code":-32600,"message":"Not initialized"},"id":'"$id"'}'
       continue
-    fi
+    fi ;;
+  esac
+  case "$line" in
+  *'"method":"account/rateLimits/read"'*)
     echo '{"id":'"$id"',"result":{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","limitName":null,"normalModelSlug":null,"primary":{"usedPercent":7,"windowDurationMins":300,"resetsAt":1796028976},"secondary":{"usedPercent":15,"windowDurationMins":10080,"resetsAt":1796291974},"credits":{"hasCredits":false,"unlimited":false,"balance":"0"},"individualLimit":null,"spendControlReached":false,"planType":"plus","rateLimitReachedType":null},"rateLimitsByLimitId":{}}}' ;;
+  *'"method":"account/usage/read"'*)
+    echo '{"id":'"$id"',"result":{"summary":{"lifetimeTokens":254300000,"peakDailyTokens":14100000,"longestRunningTurnSec":805,"currentStreakDays":4,"longestStreakDays":9},"dailyUsageBuckets":[{"startDate":"2026-11-22","tokens":1250000},{"startDate":"2026-11-23","tokens":3400000},{"startDate":"2026-11-25","tokens":870000},{"startDate":"2026-11-26","tokens":5600000},{"startDate":"2026-11-27","tokens":2100000},{"startDate":"2026-11-28","tokens":980000}],"threadUsage":null}}' ;;
   esac
 done

@@ -81,8 +81,12 @@ type summary struct {
 	RemoteSessions  int                        `json:"remote_sessions"`
 	Limits          []limit                    `json:"limits"`
 	Others          []otherPlan                `json:"others"`
+	Codex           *codexUsage                `json:"codex"`
 	Heartbeat       map[string]json.RawMessage `json:"heartbeat"`
 }
+
+// calendarDays is how many days the half-year heat maps show, ending with the newest day.
+const calendarDays = 182
 
 func summarize(e env, s *scan, meta priceMeta) summary {
 	d := func(n int) string { // the local date n days ago
@@ -135,7 +139,7 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 	}
 	// Half a year of daily actual use for the calendar heat map (the ledger keeps days whose transcripts are gone),
 	// and the longest run of active days ever recorded.
-	for n := 181; n >= 0; n-- {
+	for n := calendarDays - 1; n >= 0; n-- {
 		sum.Calendar = append(sum.Calendar, [2]any{d(n), perDay[d(n)]})
 	}
 	run, prev := 0, time.Time{}
