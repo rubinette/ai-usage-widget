@@ -3,7 +3,7 @@
 // icon-color: deep-brown; icon-glyph: chart-bar;
 // Claude token 用量小工具。資料來自 Mac 上 ~/.claude/token-usage/claude-usage-widget export
 // 寫到 iCloud Drive 的 claude-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、狀態、寵物、額度、各家、Codex、日曆、洞察、速度、費用）。
+// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、狀態、寵物、額度、各家、Codex、Antigravity、日曆、洞察、速度、費用）。
 
 const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "claude-usage.json");
@@ -26,7 +26,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.2";
+const VERSION = "2026.11.30.3";
 const REPO = "rubinette/claude-usage-widget";  // a fork of zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-state.json");
@@ -1229,6 +1229,90 @@ function codexPage(w, d, family) {
   footer(11);
 }
 
+// ---- Antigravity：tokens per day, from local Antigravity transcripts + ledger ----
+const ANTIGRAVITY = "#2e9e9b";  // teal, distinct from Claude's terracotta and Codex's purple
+function antigravityPage(w, d, family) {
+  const title = family === "small" ? "Antigravity" : "Antigravity 用量";
+  if (d.antigravity === undefined) return oldData(w, title, d);
+  const x = d.antigravity, cw = contentWidth(family), color = new Color(ANTIGRAVITY);
+  header(w, d, title, color);
+  if (!x || !x.daily.length) {
+    w.addSpacer(8);
+    label(w, x ? "還沒有 Antigravity 用量" : "沒找到 Antigravity", 13, C.text, "bold");
+    label(w, x ? "這台 Mac 還沒有可統計的本機對話紀錄，用 Antigravity 對話後就會出現。"
+      : "這台 Mac 沒找到 Antigravity（CLI 或 App）。安裝並使用後，下一次匯出就會出現。", 10, C.dim).lineLimit = 4;
+    w.addSpacer();
+    return;
+  }
+  const last = x.daily.slice(-30);
+  // Daily totals vary from tens of thousands to tens of millions of tokens, so bars use square-root heights.
+  const heights = last.map(v => Math.sqrt(v[1]));
+  const l30 = x.last30.total, vs = change(l30, x.prev30.total);
+  const cacheShare = l30 ? Math.round(x.last30.cache / l30 * 1000) / 10 : 0;
+  // Pick the Antigravity quota pool with the highest used percentage for the footer (ties keep first).
+  const agyPools = (d.others || []).filter(o => o.name === "Antigravity" && (o.limits || []).length);
+  let agyPool = agyPools[0] || null, topPct = -1;
+  agyPools.forEach(pool => {
+    const p = Math.max(-1, ...windows({ limits: pool.limits || [] }).filter(Boolean).map(limitPct));
+    if (p > topPct) { topPct = p; agyPool = pool; }
+  });
+  const agyLimits = agyPool ? windows({ limits: agyPool.limits || [] }).filter(Boolean) : [];
+  if (family === "small") {
+    w.addSpacer(6);
+    label(w, "近 30 天總量", 10, color, "bold");
+    label(w, fmt(l30), 26, C.text, "round");
+    label(w, "實際 " + fmt(x.last30.actual) + "・今天 " + fmt(x.today.total), 9, C.dim);
+    w.addSpacer();
+    addImg(w, bars(heights, color, cw, 22), cw, 22);
+    w.addSpacer(6);
+    label(w, "累計 " + fmt(x.lifetime) + "・連續 " + x.streak + " 天", 9, C.dim);
+    return;
+  }
+  w.addSpacer(S(6, 10));
+  tiles(w, [
+    ["近 30 天總量", fmt(l30), "實際 " + fmt(x.last30.actual), color],
+    ["今天", fmt(x.today.total), x.today.total ? "快取 " + fmt(x.today.cache) : "今天還沒用", color],
+    ["累計", fmt(x.lifetime), "連續 " + x.streak + " 天", color],
+  ], cw);
+  const n = last.length - 1, chart = h => addImg(w, labeledBars(heights, color, cw, h,
+    [0, n >> 1, n].map(i => [i, md(last[i][0])])), cw, h + 12);
+  const footer = size => {
+    const r = w.addStack();
+    r.centerAlignContent();
+    if (agyLimits.length) {
+      label(r, "最高 " + fmt(x.peak), size, C.dim);
+      const pn = agyPool.models || "Antigravity";
+      agyLimits.forEach((y, i) => {
+        label(r, (i ? "｜" : "・" + pn + " ") + y.label + " ", size, C.dim);
+        label(r, limitPct(y) + "%", size, limitColor(limitPct(y)), "bold");
+      });
+    } else {
+      label(r, "單日最高 " + fmt(x.peak) + "・最長連續 " + x.best_streak + " 天", size, C.dim);
+    }
+  };
+  if (family === "medium") {
+    w.addSpacer(6);
+    chart(26);
+    w.addSpacer(3);
+    footer(10);
+    w.addSpacer();
+    return;
+  }
+  w.addSpacer(12);
+  const sec = w.addStack();
+  sec.centerAlignContent();
+  label(sec, "每日總用量", 12, C.dim, "bold");
+  sec.addSpacer();
+  label(sec, (vs ? "前 30 天 " + vs + "・" : "最長 " + x.best_streak + " 天・") + "快取 " + cacheShare + "%", 10, C.dim);
+  w.addSpacer(6);
+  chart(50);
+  w.addSpacer();
+  const img = calendarGrid(x.daily, 26, cw, 2, true, ANTIGRAVITY);
+  addImg(w, img, cw, img.size.height);
+  w.addSpacer();
+  footer(11);
+}
+
 // ---- 日曆：半年熱力圖 ----
 function calendarGrid(cal, weeks, width, gap, showMonths, hex = "#d97757") {
   const cell = (width - gap * (weeks - 1)) / weeks;
@@ -1805,7 +1889,7 @@ async function settingsPage(data) {
 }
 
 // ---------- 主程式 ----------
-const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["狀態", statusPage], ["寵物", petPage], ["額度", limitsPage], ["各家", othersPage], ["Codex", codexPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
+const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["狀態", statusPage], ["寵物", petPage], ["額度", limitsPage], ["各家", othersPage], ["Codex", codexPage], ["Antigravity", antigravityPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
 // Page copies made by the Mac are named "Claude Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
 const MAIN_SCRIPT = "Claude Token 用量";
@@ -1821,8 +1905,9 @@ function pickPage(param) {
   if (p.includes("速度") || p.includes("speed")) return speedPage;
   if (p.includes("洞察") || p.includes("insight")) return insightPage;
   if (p.includes("日曆") || p.includes("calendar")) return calendarPage;
+  if (p.includes("antigravity") || p.includes("agy")) return antigravityPage;
   if (p.includes("codex")) return codexPage;
-  if (["各家", "chatgpt", "antigravity", "gemini"].some(k => p.includes(k))) return othersPage;
+  if (["各家", "chatgpt", "gemini"].some(k => p.includes(k))) return othersPage;
   if (p.includes("額度") || p.includes("limit")) return limitsPage;
   if (p.includes("寵物") || p.includes("小克") || p.includes("pet")) return petPage;
   if (p.includes("狀態") || p.includes("status")) return statusPage;
