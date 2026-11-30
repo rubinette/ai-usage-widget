@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fixture stand-in for an `agy -p /usage` that fails.
+echo "Error: not signed in. Run agy to sign in."
+exit 1

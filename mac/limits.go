@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,15 +28,7 @@ type limit struct {
 // sign-in (and refreshes it) itself; this program never touches the credentials. --no-session-persistence keeps it
 // from leaving a transcript every run.
 func planLimits(e env) []limit {
-	// launchd starts with a bare PATH, so look in the usual install places too.
-	claude := ""
-	onPath, _ := exec.LookPath("claude")
-	for _, c := range []string{filepath.Join(e.home, ".local/bin/claude"), "/opt/homebrew/bin/claude", "/usr/local/bin/claude", onPath} {
-		if _, err := os.Stat(c); c != "" && err == nil {
-			claude = c
-			break
-		}
-	}
+	claude := findCLI(e.home, "claude")
 	if claude == "" {
 		fmt.Fprintln(os.Stderr, "plan_limits: claude CLI not found, using Claude Desktop's last sample")
 		return desktopLimits(e)
@@ -57,6 +50,21 @@ func planLimits(e env) []limit {
 		return desktopLimits(e)
 	}
 	return limits
+}
+
+// findCLI returns the first of $HOME/.local/bin/<name>, the extra paths, /opt/homebrew/bin/<name>,
+// /usr/local/bin/<name> and <name> on PATH that exists, or "". launchd starts the export with a bare PATH, hence the
+// usual install places. The extra paths come before Homebrew's because a Homebrew or npm install can be a script for
+// an interpreter that launchd's PATH lacks (npm's codex needs node).
+func findCLI(home, name string, extra ...string) string {
+	onPath, _ := exec.LookPath(name)
+	for _, c := range slices.Concat([]string{filepath.Join(home, ".local/bin", name)}, extra,
+		[]string{"/opt/homebrew/bin/" + name, "/usr/local/bin/" + name, onPath}) {
+		if _, err := os.Stat(c); c != "" && err == nil {
+			return c
+		}
+	}
+	return ""
 }
 
 // ws is what Python's \s matches: ASCII and Unicode white space, including the narrow no-break space the CLI prints.

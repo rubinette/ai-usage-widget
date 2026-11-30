@@ -1,0 +1,21 @@
+#!/bin/sh
+# Fixture stand-in for `codex app-server`: JSON-RPC, one message per line on stdin and stdout. Like the real server it
+# echoes each request's id, refuses requests before initialize, sends notifications of its own, and runs until its
+# input ends.
+[ "$*" = app-server ] || { echo "unexpected arguments: $*" >&2; exit 2; }
+ready=
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$line" in
+  *'"method":"initialize"'*)
+    ready=1
+    echo '{"id":'"$id"',"result":{"userAgent":"claude-usage-widget/0.171.0 (Mac OS 27.2.1; arm64)","codexHome":"/Users/me/.codex","platformFamily":"unix","platformOs":"macos"}}'
+    echo '{"method":"remoteControl/status/changed","params":{"status":"disabled","serverName":"Mac"},"emittedAtMs":1796021045000}' ;;
+  *'"method":"account/rateLimits/read"'*)
+    if [ -z "$ready" ]; then
+      echo '{"error":{"code":-32600,"message":"Not initialized"},"id":'"$id"'}'
+      continue
+    fi
+    echo '{"id":'"$id"',"result":{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","limitName":null,"normalModelSlug":null,"primary":{"usedPercent":7,"windowDurationMins":300,"resetsAt":1796028976},"secondary":{"usedPercent":15,"windowDurationMins":10080,"resetsAt":1796291974},"credits":{"hasCredits":false,"unlimited":false,"balance":"0"},"individualLimit":null,"spendControlReached":false,"planType":"plus","rateLimitReachedType":null},"rateLimitsByLimitId":{}}}' ;;
+  esac
+done

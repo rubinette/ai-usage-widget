@@ -80,6 +80,7 @@ type summary struct {
 	Live            []liveSession              `json:"live"`
 	RemoteSessions  int                        `json:"remote_sessions"`
 	Limits          []limit                    `json:"limits"`
+	Others          []otherPlan                `json:"others"`
 	Heartbeat       map[string]json.RawMessage `json:"heartbeat"`
 }
 

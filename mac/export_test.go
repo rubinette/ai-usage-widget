@@ -279,7 +279,7 @@ func TestSkipPages(t *testing.T) {
 	}
 	got := files(t, e.widget)
 	want := []string{"Claude Token 用量.js", "Claude Token 用量・日曆.js", "Claude Token 用量・更多.js", "Claude Token 用量・洞察.js",
-		"Claude Token 用量・費用.js", "Claude Token 用量・趣味.js", "Claude Token 用量・速度.js", "Claude Token 用量・額度.js"}
+		"Claude Token 用量・費用.js", "Claude Token 用量・趣味.js", "Claude Token 用量・速度.js", "Claude Token 用量・額度.js", "Claude Token 用量・各家.js"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

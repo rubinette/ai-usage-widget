@@ -17,10 +17,8 @@ func check(path string, now time.Time) int {
 		Last30    struct {
 			Replies int64 `json:"replies"`
 		} `json:"last30"`
-		Limits []struct {
-			Label   string `json:"label"`
-			Percent int    `json:"percent"`
-		} `json:"limits"`
+		Limits    []limit        `json:"limits"`
+		Others    []otherPlan    `json:"others"`
 		Heartbeat map[string]any `json:"heartbeat"`
 	}
 	b, err := os.ReadFile(path)
@@ -41,14 +39,35 @@ func check(path string, now time.Time) int {
 		mark = "[!!] "
 	}
 	fmt.Printf("%s小工具資料 claude-usage.json：%d 分鐘前更新（近 30 天 %d 次回覆）\n", mark, int(age), d.Last30.Replies)
-	if len(d.Limits) > 0 {
+	percents := func(ls []limit) string {
 		var parts []string
-		for _, x := range d.Limits {
+		for _, x := range ls {
 			parts = append(parts, fmt.Sprintf("%s %d%%", x.Label, x.Percent))
 		}
-		fmt.Println("[OK] 額度：" + strings.Join(parts, "、"))
+		return strings.Join(parts, "、")
+	}
+	if len(d.Limits) > 0 {
+		fmt.Println("[OK] 額度：" + percents(d.Limits))
 	} else {
 		fmt.Println("[--] 這次沒讀到額度（見上方 claude CLI 項目）")
+	}
+	var read, failed []string
+	for _, o := range d.Others {
+		if len(o.Limits) == 0 {
+			failed = append(failed, o.Name)
+			continue
+		}
+		name := o.Name
+		if o.Models != nil {
+			name += " " + *o.Models
+		}
+		read = append(read, name+" "+percents(o.Limits))
+	}
+	if len(read) > 0 {
+		fmt.Println("[OK] 其他方案額度：" + strings.Join(read, "；"))
+	}
+	for _, name := range failed {
+		fmt.Printf("[--] %s 這次沒讀到額度\n", name)
 	}
 	if hb := d.Heartbeat; len(hb) > 0 {
 		say := func(key, yes, no string) string {
