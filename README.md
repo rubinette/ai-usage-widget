@@ -9,7 +9,8 @@
 ```
 Mac（每 5 分鐘）                       iCloud 雲碟                    iPhone
 ~/.claude/projects 的使用紀錄  ─┐
-Claude Desktop 的 session 狀態 ─┼─▶ claude-usage.json ─▶ Scriptable 小工具（12 頁 × 3 尺寸）
+Antigravity 本機對話紀錄       ─┤
+Claude Desktop 的 session 狀態 ─┼─▶ claude-usage.json ─▶ Scriptable 小工具（13 頁 × 3 尺寸）
 claude、codex、agy 的方案額度  ─┤
 心跳（每分鐘）                  ─┘
 ```
@@ -33,7 +34,7 @@ Claude 會：檢查環境 → 問你兩個選項（插電時是否保持清醒�
 
 ## 會看到什麼
 
-小工具有十二頁，在「編輯小工具」的 **Script** 清單直接選：「Claude Token 用量」是用量頁，其他頁是「Claude Token 用量・<頁名>」（Mac 會自動放好這 11 份頁面腳本，內容與主腳本相同，只是依名稱決定頁面），不需要填 Parameter。每頁都有小、中、大三種尺寸。以前在 Parameter 填過頁名的小工具照樣有效，不必改。不想要頁面腳本可在 LaunchAgent 加環境變數 `USAGE_WIDGET_PAGE_SCRIPTS=0`。
+小工具有十三頁，在「編輯小工具」的 **Script** 清單直接選：「Claude Token 用量」是用量頁，其他頁是「Claude Token 用量・<頁名>」（Mac 會自動放好這 12 份頁面腳本，內容與主腳本相同，只是依名稱決定頁面），不需要填 Parameter。每頁都有小、中、大三種尺寸。以前在 Parameter 填過頁名的小工具照樣有效，不必改。不想要頁面腳本可在 LaunchAgent 加環境變數 `USAGE_WIDGET_PAGE_SCRIPTS=0`。
 
 | Script 名稱 | 頁面 | 內容 |
 | --- | --- | --- |
@@ -45,6 +46,7 @@ Claude 會：檢查環境 → 問你兩個選項（插電時是否保持清醒�
 | Claude Token 用量・額度 | 方案額度 | 圓環儀表、即時倒數到重置、照目前速度重置前會用到多少 |
 | Claude Token 用量・各家 | 各家方案額度 | Claude、ChatGPT（Codex）、Antigravity 的 5 小時與每週額度並排，各自的重置時間 |
 | Claude Token 用量・Codex | Codex 用量 | Codex 每天用了多少 token：近 30 天與前 30 天比較、累計、連續天數、每日長條圖、半年熱力圖 |
+| Claude Token 用量・Antigravity | Antigravity 用量 | Antigravity 每天用了多少 token：近 30 天與今天總量（含實際／快取明細）、累計、連續天數、每日長條圖、半年熱力圖 |
 | Claude Token 用量・日曆 | 使用日曆 | 半年熱力圖（像 GitHub 的貢獻圖）、目前與最長連續天數、最忙的一週 |
 | Claude Token 用量・速度 | 各模型 tok/s | 生成速度、等第一個字的時間、思考與工具輸入速度（近 30 天中位數） |
 | Claude Token 用量・費用 | API 估價 | 照 API 牌價換算近 30 天值多少錢、是訂閱月費的幾倍、今天與本月、快取省下多少、各模型與各月份 |
@@ -52,7 +54,7 @@ Claude 會：檢查環境 → 問你兩個選項（插電時是否保持清醒�
 
 另外還有**鎖定畫面小工具**（圓形、長方形、單行）與 **Siri 語音摘要**，見下方。
 
-以下是 12 頁 × 3 種尺寸的模擬圖（示範資料，非真實帳號）。實機字型寬度會略有不同。
+以下是 13 頁 × 3 種尺寸的模擬圖（示範資料，非真實帳號）。實機字型寬度會略有不同。
 
 ### 用量
 
@@ -113,6 +115,15 @@ Antigravity 依模型分兩組（Gemini、Claude／GPT），各有 5 小時與�
 
 數字是 OpenAI 替你的帳號統計的每日 token 數，包含別台裝置與雲端的 Codex，不只這台 Mac。
 OpenAI 的統計大約晚一到兩天，所以這頁沒有「今天」，頁面上會寫統計到哪一天；日期以 UTC 劃分。
+
+### Antigravity
+
+| 小 | 中 | 大 |
+| :-: | :-: | :-: |
+| <img src="docs/images/widgets/16-antigravity-small.png" width="170" alt="Antigravity・小"> | <img src="docs/images/widgets/16-antigravity-medium.png" width="340" alt="Antigravity・中"> | <img src="docs/images/widgets/16-antigravity-large.png" width="340" alt="Antigravity・大"> |
+
+數字來自這台 Mac 上 Antigravity CLI、App 與 IDE 的本機對話逐字稿（`~/.gemini/antigravity*/brain/`）與本機帳本 `antigravity-daily.csv`，以本地日期彙整。
+總用量含未快取輸入、輸出（含思考）與快取讀取，並同時標註實際使用與快取；只計這台 Mac 的本機對話，不含遠端代理或別台裝置。
 
 ### 日曆
 
@@ -222,7 +233,7 @@ iOS 自己決定多久刷新小工具，通常 5–30 分鐘）。用量、趣�
 - iPhone 安裝 [Scriptable](https://apps.apple.com/app/scriptable/id1405459188)，Mac 與 iPhone 登入同一個 Apple 帳號並開啟 iCloud 雲碟。
 - 額度（5 小時、每週）需要 Mac 上有登入訂閱方案的 `claude` CLI（`~/.local/bin/claude`）；沒有的話這部分會改用 Claude Desktop 最後一筆紀錄或留空。
 - 「狀態」「寵物」頁的 session 資訊來自 Claude Desktop；只用終端機 CLI 的話這兩頁會比較空。
-- 「各家」頁的 ChatGPT 額度與「Codex」頁需要 Mac 上有登入過的 Codex（ChatGPT App 內建的，或另外裝的 `codex` CLI）；Antigravity 額度需要登入過的 `agy` CLI。
+- 「各家」頁的 ChatGPT 額度與「Codex」頁需要 Mac 上有登入過的 Codex（ChatGPT App 內建的，或另外裝的 `codex` CLI）；「各家」頁的 Antigravity 額度需要登入過的 `agy` CLI，「Antigravity」頁另外讀本機的 Antigravity 對話紀錄（`~/.gemini/antigravity*/brain/`）。
   每次匯出時，Mac 用它們自己的查詢讀額度（`codex app-server` 的 `account/rateLimits/read`、`agy -p /usage`），本工具不讀任何登入資料。
 
 ## Mac 端安裝

@@ -75,9 +75,9 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 1. iPhone 從 App Store 安裝 **Scriptable**（免費），打開一次；設定 → Apple 帳號 → iCloud → iCloud 雲碟要開著。
 2. 在 Scriptable 腳本清單等「**Claude Token 用量**」出現（iCloud 同步可能 1–5 分鐘），點一下執行，選一頁預覽。
 3. 長按主畫面空白處 → 左上「＋」→ 搜尋 **Scriptable** → 選尺寸（建議「大」）→ 加入小工具。
-4. 長按新的小工具 →「編輯小工具」→ Script 從清單選頁面：「Claude Token 用量」＝用量頁，「Claude Token 用量・趣味／更多／狀態／寵物／額度／各家／Codex／日曆／洞察／速度／費用」＝各頁
-   （Mac 的背景匯出自動放好這 11 份頁面腳本）。不需要填 Parameter。「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的額度，
-   這台 Mac 有登入過的 Codex 或 `agy` 才有後兩家。
+4. 長按新的小工具 →「編輯小工具」→ Script 從清單選頁面：「Claude Token 用量」＝用量頁，「Claude Token 用量・趣味／更多／狀態／寵物／額度／各家／Codex／Antigravity／日曆／洞察／速度／費用」＝各頁
+   （Mac 的背景匯出自動放好這 12 份頁面腳本）。不需要填 Parameter。「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的額度，
+   這台 Mac 有登入過的 Codex 或 `agy` 才有後兩家；「Antigravity」頁讀這台 Mac 的 Antigravity 本機對話紀錄。
 5. 想看多頁：加多個小工具疊成「智慧型堆疊」，上下滑切換。
 6. 選用：鎖定畫面小工具（長按鎖定畫面 → 自訂 → 加 Scriptable 小工具）、Siri 語音摘要（見 README「Siri 語音摘要」）。
 
@@ -109,6 +109,7 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 | 「各家」頁只有 Claude | 這台 Mac 沒有 Codex（ChatGPT App 內建或 `codex` CLI）也沒有 `agy`，正常 |
 | 「Codex」頁說沒找到 Codex 或讀不到 | 同上；有 Codex 的話看 `export.log`，太舊的 Codex 不認得 `account/usage/read`，請使用者更新 Codex |
 | 「Codex」頁的數字比預期少、沒有今天 | 正常：OpenAI 的每日統計晚一到兩天，日期以 UTC 劃分 |
+| 「Antigravity」頁寫「沒找到 Antigravity」或「還沒有用量」 | 還沒裝 `agy`／Antigravity，或本機只有舊版未記錄 token 的對話；只計這台 Mac 的本機紀錄，不含遠端代理 |
 | 要移除 | `bash uninstall.sh`，再請使用者在 iPhone 刪掉小工具與腳本 |
 
 # 開發（維護者）
@@ -139,9 +140,11 @@ claude-usage-widget export（launchd 每 5 分鐘）─────────�
 - Codex 每天的 token 數（`codex` 欄位，「Codex」頁）來自同一次 `codex app-server` 的 `account/usage/read`，是 OpenAI 對整個帳號的統計。
   不讀本機的 `~/.codex/sessions`：結束的對話是 zstd 壓縮檔（Go 標準函式庫沒有解壓縮器），只有這台 Mac 的用量，
   而且 Codex Desktop 會把 Claude Code 的對話匯入成同樣格式的檔案，照算會重複。代價是統計晚一到兩天、日期以 UTC 劃分。
+- Antigravity 每天的 token 數（`antigravity` 欄位，「Antigravity」頁）來自本機 `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/*/.system_generated/logs/transcript.jsonl`
+  的 `PLANNER_RESPONSE`（`agy` 沒有伺服器端每日 token 統計介面；子代理各自成檔不重複、`/fork` 依 step/時間/模型/token 去重），並與執行檔旁的 `antigravity-daily.csv` 帳本合併保留歷史。
 - `install.sh` 把 `mac/claude-usage-widget` 和 `.js` **複製**到 `~/.claude/token-usage/`（先複製成新檔再改名、拿掉下載的隔離標記），
   再裝三個 LaunchAgent（`export`、`heartbeat`、`keepawake`＝`caffeinate -s`）。改了 repo 裡的檔案，背景服務還是跑舊的，要重跑 `bash install.sh`。
-- 頁面：一份腳本畫十二頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
+- 頁面：一份腳本畫十三頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
   「Claude Token 用量・<頁名>.js」是每次匯出從主腳本複製的（`copyScripts`，內容不同才重寫），所以一鍵更新只改主腳本，其他頁等下一次匯出才跟上。
 - **新增一頁要改**：頁面函式、`PAGES`、`pickPage()`、`export.go` 的 `pages` 清單、腳本開頭註解、README 頁面表與模擬圖、本檔 iPhone 步驟第 4 步。
 - **預覽器 `tools/preview/index.html` 自己實作了一套假的 Scriptable API**（`ListWidget`、`DrawContext`、`FileManager`、`Device`、`Script`…）。

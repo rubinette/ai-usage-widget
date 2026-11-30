@@ -1,5 +1,15 @@
 # 更新紀錄
 
+## 2026.11.30.3
+
+- **新頁「Antigravity」**：Antigravity 每天用了多少 token。總用量（未快取輸入＋輸出＋快取讀取）為主，同時標註實際使用與快取明細、今天、累計、連續天數、每日長條圖與半年熱力圖，底部列用量最高的 Antigravity 額度組。
+  Script 選「Claude Token 用量・Antigravity」，或在 Parameter 填「Antigravity」或「agy」（原本填 antigravity 會開「各家」頁，現在開這一頁）。
+- Antigravity 目前沒有伺服器端每日 token 統計介面，因此從本機 `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/*/.system_generated/logs/transcript.jsonl` 的 `PLANNER_RESPONSE` 依本地日期彙整，並與執行檔旁的 `antigravity-daily.csv` 帳本合併保留歷史（清理舊對話後紀錄仍在）；只計這台 Mac 的本機對話，不含遠端代理，早期未記錄 token 欄位的舊對話不計。寫進 `claude-usage.json` 的新欄位 `antigravity`。
+- `doctor.sh` 多一行「Antigravity 用量」。
+- 更新：手機用一鍵更新；Mac 端 `git pull` 後重跑 `bash install.sh`（加上你原本用的選項）。
+- 驗證：Go 單元測試涵蓋未安裝時回 `null` 且不建帳本、只有無 token 舊逐字稿時回空陣列且不建帳本、跨 CLI／App／IDE 與子代理掃描、UTC 換日歸入本地日期、`/fork` 去重、超過 64 KB 長行讀取、清理對話後帳本保留與 `check` 輸出；golden test 的 `full` 與 `fallback` 案例新增的只有 `antigravity` 欄位、`antigravity-daily.csv` 與「Antigravity」頁面腳本。
+  `mac/build.sh --check` 通過，`node --check --input-type=module` 通過。這台 Mac 由 launchd 實跑並通過 `doctor.sh --wait`（exit 0，印出「近 30 天 2722 萬 token（實際 241 萬，今天 2722 萬）」），與直接掃描至匯出時間點前的逐字稿加總（total 27,217,289、actual 2,406,541、160 則回覆）逐一吻合。預覽器在 402×874、466×678 與 375×812 三種螢幕、五種資料狀態下共 15 組測試皆無紅框（`over=0`）。
+
 ## 2026.11.30.2
 
 - **新頁「Codex」**：Codex 每天用了多少 token。近 30 天與前 30 天比較、累計、連續天數、單日最高、每日長條圖，大尺寸另有半年熱力圖。
