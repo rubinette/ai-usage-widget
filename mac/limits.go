@@ -35,7 +35,9 @@ func planLimits(e env) []limit {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, claude, "-p", "/usage", "--no-session-persistence")
-	cmd.Dir = filepath.Join(e.home, ".claude/token-usage")
+	if e.state != "" {
+		cmd.Dir = e.state
+	}
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if err != nil && (ctx.Err() != nil || !errors.As(err, &exit)) {

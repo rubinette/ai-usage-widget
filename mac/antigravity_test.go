@@ -205,7 +205,7 @@ func TestCheckAntigravityOutput(t *testing.T) {
 	now := othersNow(t)
 	runCheck := func(extraJSON string) (int, string) {
 		t.Helper()
-		p := filepath.Join(t.TempDir(), "claude-usage.json")
+		p := filepath.Join(t.TempDir(), "ai-usage.json")
 		body := `{"generated":"2026-11-30T15:00:00+08:00","last30":{"replies":1},"limits":[],"others":[]` + extraJSON + `}`
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 			t.Fatal(err)

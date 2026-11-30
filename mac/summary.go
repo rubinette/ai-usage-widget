@@ -45,7 +45,7 @@ type costs struct {
 	Prices priceMeta `json:"prices"`
 }
 
-// summary is claude-usage.json, the widget's only input. Tuples are JSON arrays.
+// summary is ai-usage.json, the widget's only input. Tuples are JSON arrays.
 type summary struct {
 	Generated       string                     `json:"generated"`
 	Range           [2]string                  `json:"range"`

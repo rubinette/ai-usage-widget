@@ -77,7 +77,7 @@ func otherPlans(e env) ([]otherPlan, *codexUsage) {
 // a process group of its own, so that stopping it also stops what it started (npm's codex runs the real one as a
 // child).
 func cliCommand(ctx context.Context, home, cli string, args ...string) (*exec.Cmd, error) {
-	dir, err := os.MkdirTemp("", "claude-usage-widget-")
+	dir, err := os.MkdirTemp("", "ai-usage-widget-")
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func cliCommand(ctx context.Context, home, cli string, args ...string) (*exec.Cm
 
 // The JSON-RPC requests to `codex app-server`, one per line: initialize, then the account's rate limits (id 2) and its
 // daily token usage (id 3).
-const codexRequests = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"claude-usage-widget","version":"1"}}}
+const codexRequests = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"ai-usage-widget","version":"1"}}}
 {"jsonrpc":"2.0","method":"initialized"}
 {"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read"}
 {"jsonrpc":"2.0","id":3,"method":"account/usage/read"}

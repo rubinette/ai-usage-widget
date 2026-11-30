@@ -146,7 +146,7 @@ function shrink(root) {
 }
 
 const src = await (await fetch("w.js?" + Date.now())).text();
-const data = await (await fetch(new URLSearchParams(location.search).get("data") || "claude-usage.json")).text();
+const data = await (await fetch(new URLSearchParams(location.search).get("data") || "ai-usage.json")).text();
 window.FileManager = { iCloud: () => ({ documentsDirectory: () => "/d", joinPath: (a, b) => a + "/" + b, fileExists: () => true,
     downloadFileFromiCloud: async () => {},
     // &theme=night|warm&transparent=1 previews the settings; anything else reads the usage data.
@@ -154,7 +154,7 @@ window.FileManager = { iCloud: () => ({ documentsDirectory: () => "/d", joinPath
       transparent: !!new URLSearchParams(location.search).get("transparent") }) : p.endsWith("state.json") ? "{}" : data }),
   local: () => ({ cacheDirectory: () => "/c", joinPath: (a, b) => a + "/" + b, fileExists: () => false, readString: () => null, writeString() {} }) };
 window.Device = { screenSize: () => new Size(...SCREEN.split("x").map(Number)), isPad: () => false, isPhone: () => true };
-window.Script = { name: () => "Claude Token 用量", setWidget(w) { window.__w = w; }, complete() {} };
+window.Script = { name: () => "AI Token 用量", setWidget(w) { window.__w = w; }, complete() {} };
 const blob = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
 const pages = (new URLSearchParams(location.search).get("pages") || ",趣味,更多,額度").split(",");
 // ?only=small|medium|large&shot=1: one widget, no caption (for README images).

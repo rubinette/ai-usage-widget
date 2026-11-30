@@ -1,6 +1,6 @@
 .DS_Store
 tools/preview/w.js
-tools/preview/claude-usage.json
+tools/preview/ai-usage.json
 *.log
 mac/api-prices.json
 mac/api-prices.json.tmp

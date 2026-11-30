@@ -109,7 +109,7 @@ func ptr[T any](v T) *T { return &v }
 // fetchPricing downloads the pricing page with the system's curl, which keeps an HTTP client out of this program
 // and halves its size.
 func fetchPricing() (string, error) {
-	b, err := exec.Command("curl", "-fsS", "-L", "--max-time", "15", "-A", "claude-usage-widget", priceURL).Output()
+	b, err := exec.Command("curl", "-fsS", "-L", "--max-time", "15", "-A", "ai-usage-widget", priceURL).Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
 		err = errors.New(strings.TrimSpace(string(exit.Stderr)))

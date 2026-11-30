@@ -1,12 +1,12 @@
 // Variables used by Scriptable.
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-brown; icon-glyph: chart-bar;
-// Claude token 用量小工具。資料來自 Mac 上 ~/.claude/token-usage/claude-usage-widget export
-// 寫到 iCloud Drive 的 claude-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、額度、各家、Codex、Antigravity、日曆、洞察、速度、費用）。
+// AI 用量小工具（支援 Claude Code、Codex、Antigravity CLI）。資料來自 Mac 上 ~/.ai-usage-widget/ai-usage-widget export
+// 寫到 iCloud Drive 的 ai-usage.json（Mac 每 5 分鐘更新一次）。
+// 頁面：在「編輯小工具」的 Script 選「AI Token 用量」或「AI Token 用量・<頁名>」（趣味、更多、額度、各家、Codex、Antigravity、日曆、洞察、速度、費用）。
 
 const fm = FileManager.iCloud();
-const path = fm.joinPath(fm.documentsDirectory(), "claude-usage.json");
+const path = fm.joinPath(fm.documentsDirectory(), "ai-usage.json");
 
 // ---------- 共用 ----------
 // Large widgets use bigger type and more room (set in build()).
@@ -26,10 +26,10 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.4";
-const REPO = "rubinette/claude-usage-widget";  // a fork of zeuikli/claude-usage-widget
-const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-settings.json");
-const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-state.json");
+const VERSION = "2026.11.30.5";
+const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
+const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
+const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
 const DEFAULTS = {
   notifyReset: true,       // 5 小時／每週額度重置時推播
   notifyHigh: true,        // 5 小時額度超過門檻時推播
@@ -1143,7 +1143,7 @@ function lockPage(w, d, family) {
 
 // A sentence for Siri / Shortcuts: limits with time left, then today's token use.
 function spokenSummary(d) {
-  if (!d) return "現在讀不到 Claude 的用量資料。";
+  if (!d) return "現在讀不到用量資料。";
   const parts = [];
   mainLimits(d).forEach(x => {
     let s = x.label + "用了百分之" + limitPct(x);
@@ -1333,7 +1333,7 @@ async function notify(id, title, body, opts) {
   n.identifier = id;
   n.title = title;
   n.body = body;
-  n.threadIdentifier = "claude-usage";
+  n.threadIdentifier = "ai-usage";
   n.sound = (opts && opts.sound) || "default";
   if (opts && opts.at) n.setTriggerDate(opts.at);
   await n.schedule();
@@ -1406,11 +1406,11 @@ function hasUpdate() { return SETTINGS.checkUpdates && newer(MEMO.latest, VERSIO
 
 // Replace this script with the newest one from GitHub (only when you tap it in the settings page).
 async function selfUpdate() {
-  const r = new Request("https://raw.githubusercontent.com/" + REPO + "/main/ios/" + encodeURIComponent("Claude Token 用量.js"));
+  const r = new Request("https://raw.githubusercontent.com/" + REPO + "/main/ios/" + encodeURIComponent(MAIN_SCRIPT + ".js"));
   r.timeoutInterval = 20;
   const code = await r.loadString();
   if (!code.includes("Script.setWidget") || !code.includes("const VERSION")) throw new Error("下載的內容不像這個小工具");
-  // A page copy ("Claude Token 用量・速度") updates the main script; the Mac rewrites the copies from it.
+  // A page copy ("AI Token 用量・速度") updates the main script; the Mac rewrites the copies from it.
   const own = module.filename;
   const target = fm.fileName(own).includes("・") ? fm.joinPath(fm.documentsDirectory(), MAIN_SCRIPT + ".js") : own;
   fm.writeString(target, code);
@@ -1476,7 +1476,7 @@ async function settingsPage(data) {
     // schedule it, then go to the Home Screen or lock the phone.
     action("送一則測試通知（5 秒後）", "按下後回到主畫面或鎖定螢幕", async () => {
       try {
-        await notify("claude-test", "Claude 用量小工具", "通知正常運作。", { at: new Date(Date.now() + 5000) });
+        await notify("ai-test", "AI 用量小工具", "通知正常運作。", { at: new Date(Date.now() + 5000) });
         await info("已排定測試通知", "5 秒後送出。請現在回到主畫面或鎖定螢幕；App 開在前景時 iOS 通常不會跳出橫幅。");
       } catch (e) { await info("排定失敗", String(e)); }
     });
@@ -1513,9 +1513,9 @@ async function settingsPage(data) {
 
 // ---------- 主程式 ----------
 const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["額度", limitsPage], ["各家", othersPage], ["Codex", codexPage], ["Antigravity", antigravityPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
-// Page copies made by the Mac are named "Claude Token 用量・<頁名>", so they pick their page from their own name
+// Page copies made by the Mac are named "AI Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
-const MAIN_SCRIPT = "Claude Token 用量";
+const MAIN_SCRIPT = "AI Token 用量";
 function pageFromName() {
   const n = String(Script.name() || "");
   const i = n.lastIndexOf("・");
@@ -1547,7 +1547,7 @@ function newWidget() {
 // so fall back to the last good copy kept on the phone.
 async function loadData() {
   const local = FileManager.local();
-  const cache = local.joinPath(local.cacheDirectory(), "claude-usage-last-good.json");
+  const cache = local.joinPath(local.cacheDirectory(), "ai-usage-last-good.json");
   try {
     if (fm.fileExists(path)) {
       await fm.downloadFileFromiCloud(path);
@@ -1558,7 +1558,7 @@ async function loadData() {
       }
     }
   } catch (e) {
-    console.log("讀取 claude-usage.json 失敗：" + e);
+    console.log("讀取 ai-usage.json 失敗：" + e);
   }
   if (local.fileExists(cache)) {
     try { return JSON.parse(local.readString(cache)); } catch (e) {}
@@ -1590,7 +1590,7 @@ function build(page, data, family) {
   }
   w.refreshAfterDate = nextRefresh(data);
   if (!data) {
-    header(w, null, "Claude");
+    header(w, null, "AI 用量");
     w.addSpacer(8);
     label(w, "暫時讀不到用量資料", 13, C.text, "bold");
     const t = label(w, "iCloud 可能還在同步，稍後會自動重試；也可以點一下小工具重新執行。", 10, C.dim);

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Claude 用量小工具健檢。安裝前後都可以跑，每一項印 [OK] / [!!]（必須修）/ [--]（建議，不影響基本功能）。
+# AI 用量小工具健檢。安裝前後都可以跑，每一項印 [OK] / [!!]（必須修）/ [--]（建議，不影響基本功能）。
 #   bash doctor.sh          全部檢查（安裝後）
 #   bash doctor.sh --pre    只檢查安裝前需要的東西
 #   bash doctor.sh --wait   等匯出第一次寫出資料（最多 90 秒）再檢查
@@ -9,10 +9,11 @@ set -uo pipefail
 PRE=0; WAIT=0
 for a in "$@"; do case "$a" in --pre) PRE=1 ;; --wait) WAIT=1 ;; esac; done
 HERE="$(cd "$(dirname "$0")" && pwd)"
-DEST="${CLAUDE_USAGE_HOME:-$HOME/.claude/token-usage}"
-BIN="claude-usage-widget"
+DEST="${AI_USAGE_HOME:-$HOME/.ai-usage-widget}"
+BIN="ai-usage-widget"
+SCRIPT="AI Token 用量.js"
 SCRIPTABLE="$HOME/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents"
-EXPORT_LABEL="${DOCTOR_EXPORT_LABEL:-claude-usage-widget.export}"
+EXPORT_LABEL="${DOCTOR_EXPORT_LABEL:-ai-usage-widget.export}"
 FAIL=0
 ok()   { echo "[OK] $*"; }
 bad()  { echo "[!!] $*"; FAIL=1; }
@@ -30,8 +31,8 @@ CLAUDE_BIN=""
 for c in "$HOME/.local/bin/claude" /opt/homebrew/bin/claude /usr/local/bin/claude "$(command -v claude 2>/dev/null)"; do
   [ -n "$c" ] && [ -x "$c" ] && { CLAUDE_BIN="$c"; break; }
 done
-[ -n "$CLAUDE_BIN" ] && ok "claude CLI：${CLAUDE_BIN}（用來讀 5 小時／每週額度）" \
-  || warn "沒有 claude CLI：額度頁會留空（其他頁不受影響）"
+[ -n "$CLAUDE_BIN" ] && ok "claude CLI：${CLAUDE_BIN}（用來讀 Claude 5 小時／每週額度）" \
+  || warn "沒有 claude CLI：Claude 額度頁會留空（其他頁不受影響）"
 [ -d "$HOME/Library/Mobile Documents/com~apple~CloudDocs" ] && ok "iCloud 雲碟已開啟" \
   || bad "iCloud 雲碟沒開：系統設定 → Apple 帳號 → iCloud → iCloud 雲碟，打開「同步這台 Mac」"
 if [ -d "$SCRIPTABLE" ]; then ok "Scriptable 的 iCloud 資料夾存在"
@@ -51,7 +52,7 @@ if agent "$EXPORT_LABEL"; then
   esac
 else bad "背景匯出沒有載入：執行 bash install.sh"; fi
 
-JSON="$SCRIPTABLE/claude-usage.json"
+JSON="$SCRIPTABLE/ai-usage.json"
 if [ "$WAIT" = 1 ]; then
   for _ in $(seq 1 45); do [ -s "$JSON" ] && break; sleep 2; done
 fi
@@ -60,14 +61,14 @@ if [ ! -x "$DEST/$BIN" ]; then
 elif [ -s "$JSON" ]; then
   "$DEST/$BIN" check "$JSON" || FAIL=1  # only reads it: only the background job may write it
 else
-  bad "還沒有 claude-usage.json：第一次匯出約需 10–30 秒，用 bash doctor.sh --wait 再看；仍沒有就看 $DEST/export.log"
+  bad "還沒有 ai-usage.json：第一次匯出約需 10–30 秒，用 bash doctor.sh --wait 再看；仍沒有就看 $DEST/export.log"
 fi
-[ -f "$SCRIPTABLE/Claude Token 用量.js" ] && ok "小工具腳本已在 Scriptable 資料夾" \
-  || bad "Scriptable 資料夾裡沒有「Claude Token 用量.js」：重跑 bash install.sh"
+[ -f "$SCRIPTABLE/$SCRIPT" ] && ok "小工具腳本已在 Scriptable 資料夾" \
+  || bad "Scriptable 資料夾裡沒有「$SCRIPT」：重跑 bash install.sh"
 
 echo
 if [ "$FAIL" = 0 ]; then
-  echo "Mac 端完成。接著在 iPhone：打開 Scriptable 等「Claude Token 用量」出現 → 主畫面加 Scriptable 小工具 → 編輯小工具選這個腳本。"
+  echo "Mac 端完成。接著在 iPhone：打開 Scriptable 等「AI Token 用量」出現 → 主畫面加 Scriptable 小工具 → 編輯小工具選這個腳本。"
 else
   echo "請先處理 [!!] 項目。"
 fi

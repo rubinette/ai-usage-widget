@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// check reports on a claude-usage.json for doctor.sh, one [OK] / [!!] / [--] line per item, and returns the exit
+// check reports on an ai-usage.json for doctor.sh, one [OK] / [!!] / [--] line per item, and returns the exit
 // code: 1 when the data is 12 minutes old or more, or cannot be read. It only reads the file: only the LaunchAgent
 // may write it.
 func check(path string, now time.Time) int {
@@ -31,7 +31,7 @@ func check(path string, now time.Time) int {
 		generated, err = time.Parse(time.RFC3339, d.Generated)
 	}
 	if err != nil {
-		fmt.Println("[!!] 讀不到小工具資料 claude-usage.json：" + err.Error())
+		fmt.Println("[!!] 讀不到小工具資料 ai-usage.json：" + err.Error())
 		return 1
 	}
 	age := now.Sub(generated).Minutes()
@@ -39,7 +39,7 @@ func check(path string, now time.Time) int {
 	if age >= 12 {
 		mark = "[!!] "
 	}
-	fmt.Printf("%s小工具資料 claude-usage.json：%d 分鐘前更新（近 30 天 %d 次回覆）\n", mark, int(age), d.Last30.Replies)
+	fmt.Printf("%s小工具資料 ai-usage.json：%d 分鐘前更新（Claude 近 30 天 %d 次回覆）\n", mark, int(age), d.Last30.Replies)
 	percents := func(ls []limit) string {
 		var parts []string
 		for _, x := range ls {
@@ -48,9 +48,9 @@ func check(path string, now time.Time) int {
 		return strings.Join(parts, "、")
 	}
 	if len(d.Limits) > 0 {
-		fmt.Println("[OK] 額度：" + percents(d.Limits))
+		fmt.Println("[OK] Claude 額度：" + percents(d.Limits))
 	} else {
-		fmt.Println("[--] 這次沒讀到額度（見上方 claude CLI 項目）")
+		fmt.Println("[--] 這次沒讀到 Claude 額度（見上方 claude CLI 項目）")
 	}
 	var read, failed []string
 	for _, o := range d.Others {

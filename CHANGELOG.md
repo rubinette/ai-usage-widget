@@ -1,5 +1,14 @@
 # 更新紀錄
 
+## 2026.11.30.5
+
+- **專案更名為「AI 用量小工具」（`ai-usage-widget`）並重整說明**：反映已同時支援 Claude Code（`claude`）、OpenAI Codex（`codex`）與 Antigravity（`agy`）三個 CLI。
+- Mac 端與資料檔：執行檔、Go 模組、LaunchAgent 與資料夾改為 `mac/ai-usage-widget`、`ai-usage-widget.export`、`~/.ai-usage-widget/`（環境變數 `AI_USAGE_HOME`）與 iCloud `ai-usage.json`；帳本與牌價快取檔名維持 `usage-daily.csv`、`antigravity-daily.csv`、`api-prices.json`。
+- iPhone 端：`ios/AI Token 用量.js`（主腳本「AI Token 用量」與 10 份「AI Token 用量・<頁名>.js」）、`ai-usage-settings.json`、`ai-usage-state.json`、`ai-usage-last-good.json`；一鍵更新與版面指向 `rubinette/ai-usage-widget`。各 Claude Code 專屬統計頁仍清楚標示為 Claude 數據。
+- 升級遷移：`install.sh` 自動停掉並移除舊版 `claude-usage-widget.*` LaunchAgent、從 `~/.claude/token-usage/` 複製既有的帳本與牌價快取到 `~/.ai-usage-widget/`（保留舊資料夾備份），並將 Scriptable 的 `claude-usage-settings.json` 遷移為 `ai-usage-settings.json`、清除舊版 `Claude Token 用量*.js` 與 `claude-usage*.json`；`uninstall.sh` 與 `doctor.sh` 同步更新。
+- 文件重整：改寫 `README.md`、`CLAUDE.md`、`AGENTS.md` 與 `PROMPT.md`，新增工具適用範圍總表與舊版升級步驟。
+- 驗證：golden test 重新產生的 `ai-usage.json` 與更名前 `HEAD` 的 `claude-usage.json`（`full`、`fallback`）逐位元組相同且 `.csv` 無差異；`bash mac/build.sh`（`go vet ./...` 與全數 Go 測試）與 `bash mac/build.sh --check` 通過，`node --check --input-type=module` 與 `bash -n` 通過。無頭 Chrome 預覽 11 頁 × 3 尺寸於 `402x874`、`466x678`、`375x812`（各 33 個小工具）與 `402x874` 鎖定畫面（3 個小工具）全數 `title=done` 且 `over=0`。`install.sh` 在隔離暫存 `$HOME` 通過全新安裝、舊版資料與設定檔遷移、二次執行冪等性與未知參數回傳 exit 2 測試，產生的 `ai-usage-widget.export.plist` 通過 `plutil -lint`。以暫存 `USAGE_WIDGET_DIR` 實跑 `ai-usage-widget export` 與 `check`，產出 `ai-usage.json` 與 11 份 `AI Token 用量*.js` 並印出 Claude、ChatGPT（Codex）與 Antigravity 額度及用量（exit 0）。
+
 ## 2026.11.30.4
 
 - **精簡為純 CLI 版本**：移除所有 Claude Desktop、ChatGPT Desktop、Antigravity App／IDE、Remote Control、心跳（`heartbeat`）與防睡眠（`keepawake`）相關程式碼與設定。

@@ -1,50 +1,55 @@
-# Claude 用量小工具（iPhone 主畫面 × Mac）
+# AI 用量小工具（iPhone 主畫面 × Mac）
 
-把 Mac 上 `claude` CLI 的使用量與方案額度顯示在 iPhone 主畫面的小工具上；Mac 上有 `codex` 或 `agy` CLI 的話，它們的用量與方案額度也一起列出。
-資料由 Mac 產生，經 iCloud 雲碟送到手機，不經過任何第三方伺服器。
+把 Mac 上 `claude`（Claude Code）、`codex`（OpenAI Codex）與 `agy`（Antigravity）CLI 的使用量與方案額度顯示在 iPhone 主畫面的 Scriptable 小工具上。
+資料由 Mac 背景服務每 5 分鐘產生，經 iCloud 雲碟送到手機，不經過任何第三方伺服器。
 
-<img src="docs/images/widgets/1-usage-large.png" width="360" alt="Claude 用量頁">
+| 各家方案額度 | Claude 用量 |
+| :-: | :-: |
+| <img src="docs/images/widgets/14-plans-large.png" width="340" alt="各家方案額度頁"> | <img src="docs/images/widgets/1-usage-large.png" width="340" alt="Claude 用量頁"> |
 
 ```
-Mac（每 5 分鐘）                       iCloud 雲碟                    iPhone
-~/.claude/projects 的使用紀錄  ─┐
-Antigravity CLI 本機對話紀錄   ─┼─▶ claude-usage.json ─▶ Scriptable 小工具（11 頁 × 3 尺寸）
-claude、codex、agy 的方案額度  ─┘
+Mac（每 5 分鐘）                         iCloud 雲碟                    iPhone
+~/.claude/projects 的使用紀錄    ─┐
+Antigravity CLI 本機對話紀錄     ─┼─▶ ai-usage.json ─▶ Scriptable 小工具（11 頁 × 3 尺寸）
+claude、codex、agy 額度與 Codex  ─┘
 ```
 
-## 交給 Claude 自動設定（推薦）
+- **跨工具總覽與個別頁面**：「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的 5 小時與每週額度；「Codex」與「Antigravity」各有獨立的每日 token 用量頁。
+- **Claude Code 深度統計**：用量、趣味、更多、額度、日曆、速度、費用與洞察 8 頁統計本機 Claude Code CLI 紀錄（鎖定畫面與 Siri 語音摘要目前也報 Claude 的額度與今日 token 用量）。
 
-在 Mac 打開終端機 `claude`，貼上這一句：
+## 交給 AI 代理自動設定（推薦）
 
-> 請幫我安裝 https://github.com/zeuikli/claude-usage-widget 這個 iPhone 小工具：照 repo 裡 CLAUDE.md 的步驟在這台 Mac 設定好、跑 doctor.sh 驗證，再帶我完成 iPhone 上的步驟。
+在 Mac 打開 `claude`、`codex` 或 `agy` 等終端機 AI 工具，貼上這一句：
 
-Claude 會檢查環境、執行 `install.sh`、用 `doctor.sh` 驗證，再告訴你 iPhone 上剩下的 3 步（安裝 Scriptable、加小工具、從 Script 清單選頁面）。iPhone 的部分 Apple 不允許程式代勞，需要你自己點。
+> 請幫我安裝 https://github.com/rubinette/ai-usage-widget 這個 iPhone 小工具：照 repo 裡 CLAUDE.md 的步驟在這台 Mac 設定好、跑 doctor.sh 驗證，再帶我完成 iPhone 上的步驟。
 
-之後想改版面，也可以直接跟 Claude 說，例如「大尺寸用量頁加一張快取圖」，它會先用預覽器給你看，確認後再更新到手機。
+AI 代理會檢查環境、執行 `install.sh`、用 `doctor.sh` 驗證，再告訴你 iPhone 上剩下的 3 步（安裝 Scriptable、加小工具、從 Script 清單選頁面）。iPhone 的部分 Apple 不允許程式代勞，需要你自己點。
 
-## 手動安裝（不用 Claude 也可以）
+之後想改版面，也可以直接請 AI 代理修改，例如「大尺寸用量頁加一張快取圖」，它會先用預覽器給你看，確認後再更新到手機。
 
-1. 下載：`git clone https://github.com/zeuikli/claude-usage-widget`，或按 Code → Download ZIP 解壓縮。
+## 手動安裝（不用 AI 代理也可以）
+
+1. 下載：`git clone https://github.com/rubinette/ai-usage-widget`，或按 Code → Download ZIP 解壓縮。
 2. Mac：在資料夾裡依序執行 `bash doctor.sh --pre`、`bash install.sh`、`bash doctor.sh --wait`（全部 `[OK]` 就完成）。
-3. iPhone：安裝 Scriptable，加一個 Scriptable 小工具，Script 直接選想看的頁面（例如「Claude Token 用量・速度」）。
+3. iPhone：安裝 Scriptable，加一個 Scriptable 小工具，Script 直接選想看的頁面（例如「AI Token 用量・各家」或「AI Token 用量・速度」）。
 
 ## 會看到什麼
 
-小工具有十一頁，在「編輯小工具」的 **Script** 清單直接選：「Claude Token 用量」是用量頁，其他頁是「Claude Token 用量・<頁名>」（Mac 會自動放好這 10 份頁面腳本，內容與主腳本相同，只是依名稱決定頁面），不需要填 Parameter。每頁都有小、中、大三種尺寸。以前在 Parameter 填過頁名的小工具照樣有效，不必改。不想要頁面腳本可在 LaunchAgent 加環境變數 `USAGE_WIDGET_PAGE_SCRIPTS=0`。
+小工具有十一頁，在「編輯小工具」的 **Script** 清單直接選：「AI Token 用量」是用量頁，其他頁是「AI Token 用量・<頁名>」（Mac 會自動放好這 10 份頁面腳本，內容與主腳本相同，只是依名稱決定頁面），不需要填 Parameter。每頁都有小、中、大三種尺寸。以前在 Parameter 填過頁名的小工具照樣有效，不必改。不想要頁面腳本可在 LaunchAgent 加環境變數 `USAGE_WIDGET_PAGE_SCRIPTS=0`。
 
-| Script 名稱 | 頁面 | 內容 |
-| --- | --- | --- |
-| Claude Token 用量 | 用量 | 近 30 天實際使用、快取、今天、每日長條圖、5 小時與每週額度 |
-| Claude Token 用量・趣味 | 趣味統計 | 連續使用天數、最常用的時段、快取省下多少（依 API 定價估算）、最忙的一天 |
-| Claude Token 用量・更多 | 花絮 | 工具呼叫次數與排行、對話數、夜貓指數、最長的對話、換算成幾本書 |
-| Claude Token 用量・額度 | 方案額度 | 圓環儀表、即時倒數到重置、照目前速度重置前會用到多少 |
-| Claude Token 用量・各家 | 各家方案額度 | Claude、ChatGPT（Codex）、Antigravity 的 5 小時與每週額度並排，各自的重置時間 |
-| Claude Token 用量・Codex | Codex 用量 | Codex 每天用了多少 token：近 30 天與前 30 天比較、累計、連續天數、每日長條圖、半年熱力圖 |
-| Claude Token 用量・Antigravity | Antigravity 用量 | Antigravity 每天用了多少 token：近 30 天與今天總量（含實際／快取明細）、累計、連續天數、每日長條圖、半年熱力圖 |
-| Claude Token 用量・日曆 | 使用日曆 | 半年熱力圖（像 GitHub 的貢獻圖）、目前與最長連續天數、最忙的一週 |
-| Claude Token 用量・速度 | 各模型 tok/s | 生成速度、等第一個字的時間、思考與工具輸入速度（近 30 天中位數） |
-| Claude Token 用量・費用 | API 估價 | 照 API 牌價換算近 30 天值多少錢、是訂閱月費的幾倍、今天與本月、快取省下多少、各模型與各月份 |
-| Claude Token 用量・洞察 | 背後的數據 | 你說一句 Claude 回幾次、思考占輸出多少、工具成功率、子代理用的模型、自動核准與壓縮次數、Claude Code 版本 |
+| Script 名稱 | 頁面 | 適用工具 | 內容 |
+| --- | --- | --- | --- |
+| AI Token 用量・各家 | 各家方案額度 | Claude / Codex / Antigravity | Claude、ChatGPT（Codex）、Antigravity 的 5 小時與每週額度並排，各自的重置時間 |
+| AI Token 用量・Codex | Codex 用量 | Codex | Codex 每天用了多少 token：近 30 天與前 30 天比較、累計、連續天數、每日長條圖、半年熱力圖 |
+| AI Token 用量・Antigravity | Antigravity 用量 | Antigravity | Antigravity 每天用了多少 token：近 30 天與今天總量（含實際／快取明細）、累計、連續天數、每日長條圖、半年熱力圖 |
+| AI Token 用量 | 用量 | Claude Code | 近 30 天實際使用、快取、今天、每日長條圖、5 小時與每週額度 |
+| AI Token 用量・趣味 | 趣味統計 | Claude Code | 連續使用天數、最常用的時段、快取省下多少（依 API 定價估算）、最忙的一天 |
+| AI Token 用量・更多 | 花絮 | Claude Code | 工具呼叫次數與排行、對話數、夜貓指數、最長的對話、換算成幾本書 |
+| AI Token 用量・額度 | 方案額度 | Claude Code | 圓環儀表、即時倒數到重置、照目前速度重置前會用到多少 |
+| AI Token 用量・日曆 | 使用日曆 | Claude Code | 半年熱力圖（像 GitHub 的貢獻圖）、目前與最長連續天數、最忙的一週 |
+| AI Token 用量・速度 | 各模型 tok/s | Claude Code | 生成速度、等第一個字的時間、思考與工具輸入速度（近 30 天中位數） |
+| AI Token 用量・費用 | API 估價 | Claude Code | 照 API 牌價換算近 30 天值多少錢、是訂閱月費的幾倍、今天與本月、快取省下多少、各模型與各月份 |
+| AI Token 用量・洞察 | 背後的數據 | Claude Code | 你說一句 Claude 回幾次、思考占輸出多少、工具成功率、子代理用的模型、自動核准與壓縮次數、Claude Code 版本 |
 
 另外還有**鎖定畫面小工具**（圓形、長方形、單行）與 **Siri 語音摘要**，見下方。
 
@@ -153,7 +158,7 @@ OpenAI 的統計大約晚一到兩天，所以這頁沒有「今天」，頁面�
 claude.ai 網頁、手機 App 與其他電腦的用量不在內。
 
 **牌價自動更新**：Mac 匯出時每天最多讀一次 Anthropic 官方定價頁（[pricing.md](https://platform.claude.com/docs/en/about-claude/pricing.md)），
-解析模型價格表（輸入、5 分鐘與 1 小時快取寫入、快取讀取、輸出），存在 `~/.claude/token-usage/api-prices.json`；小工具會寫「API 牌價 11/28 更新」。
+解析模型價格表（輸入、5 分鐘與 1 小時快取寫入、快取讀取、輸出），存在 `~/.ai-usage-widget/api-prices.json`；小工具會寫「API 牌價 11/28 更新」。
 Haiku 5.5 提示超過 10 萬 token 的請求依官方規則用較高的價格。讀不到（離線、頁面改版）時沿用上次成功的價格，失敗後一小時才再試；
 從沒成功過就用 `mac/prices.go` 內建的 `builtinPrices`，小工具寫「內建 API 牌價」。不想連網可設環境變數 `USAGE_WIDGET_PRICE_FETCH=0`。
 未計入：Fast mode、Batch、US-only 推論的加價或折扣；各月份（帳本）不分 Haiku 長提示。
@@ -164,30 +169,29 @@ Haiku 5.5 提示超過 10 萬 token 的請求依官方規則用較高的價格�
 | :-: | :-: | :-: |
 | <img src="docs/images/widgets/8-lock-circular.png" width="88" alt="鎖定畫面・圓形"> | <img src="docs/images/widgets/8-lock-rectangular.png" width="188" alt="鎖定畫面・長方形"> | <img src="docs/images/widgets/8-lock-inline.png" width="256" alt="鎖定畫面・單行"> |
 
-圓形是 5 小時額度圓環；長方形多了即時倒數與每週額度；單行是一句話摘要。
+圓形是 Claude 5 小時額度圓環；長方形多了即時倒數與每週額度；單行是一句話摘要。
 iOS 會依鎖定畫面配色自動上色，所以實際顏色跟著你的桌布。加法：長按鎖定畫面 → 自訂 → 鎖定畫面 → 點小工具區 → Scriptable →
-選樣式 → 點它選「Claude Token 用量」。鎖定畫面不分頁面。
+選樣式 → 點它選「AI Token 用量」。鎖定畫面不分頁面。
 
 ### Siri 語音摘要
 
-「捷徑」App 新增捷徑：動作加 Scriptable 的「Run Script」選「Claude Token 用量」，捷徑取名「Claude 狀態」。
-之後說「嘿 Siri，Claude 狀態」，Siri 會直接念出（不必再加「朗讀文字」動作）：
+「捷徑」App 新增捷徑：動作加 Scriptable 的「Run Script」選「AI Token 用量」，捷徑取名「Claude 狀態」或「AI 狀態」。
+之後對 Siri 說該捷徑名稱，Siri 會直接念出 Claude 目前的額度與今天用量（不必再加「朗讀文字」動作）：
 
 > Claude 狀態：5 小時用了百分之42，1 小時 21 分後重置；每週用了百分之31；今天用了 169萬 token。
 
 ### 設定頁（在 Scriptable 裡執行腳本）
 
-在 Scriptable 點「Claude Token 用量」會打開設定頁，所有選項都存在 iCloud，小工具與 App 共用：
+在 Scriptable 點「AI Token 用量」會打開設定頁，所有選項都存在 iCloud，小工具與 App 共用：
 
 <img src="docs/images/app/settings-preview.png" width="320" alt="設定頁的預覽區：每頁各有小、中、大三個按鈕">
 
 （iPhone 實機截圖）
 
-
 | 區塊 | 選項 |
 | --- | --- |
 | 預覽 | 每頁各有「小／中／大」三個按鈕，點了直接預覽該尺寸；鎖定畫面長方形／圓形 |
-| 通知 | **額度重置時通知**（5 小時與每週額度回滿的那一刻，事先排好、時間準）、**5 小時額度用到門檻時通知**（70／80／90%，每個區段一次）、送一則測試通知 |
+| 通知 | **額度重置時通知**（Claude 5 小時與每週額度回滿的那一刻，事先排好、時間準）、**5 小時額度用到門檻時通知**（70／80／90%，每個區段一次）、送一則測試通知 |
 | 外觀 | **主題**：預設／暖橘漸層／夜空；**透明背景**（顯示桌布，iOS 27.2 以上）；**點標題列重新整理 ↻**（點小工具最上面那一列就地重畫，不必打開 Scriptable；iOS 17 以上，預設開）；**費用頁比較的方案**：$20／$100／$200（預設 $100） |
 | 提醒事項與行事曆 | 每週額度用到門檻時建一則提醒事項、把每週額度重置時間寫進行事曆（第一次會詢問權限） |
 | 版本 | 自動檢查新版（每 12 小時讀一次 GitHub 上的 `VERSION`，不傳出任何資料）；有新版時小工具底部會提示，設定頁可一鍵更新 |
@@ -210,7 +214,7 @@ iOS 自己決定多久刷新小工具，通常 5–30 分鐘）。小工具點�
 
 - macOS 13 以上，已用過 `claude` CLI（會有 `~/.claude/projects/`）。Mac 端是編好的執行檔，不必另外裝 Python 或 Go。
 - iPhone 安裝 [Scriptable](https://apps.apple.com/app/scriptable/id1405459188)，Mac 與 iPhone 登入同一個 Apple 帳號並開啟 iCloud 雲碟。
-- 額度（5 小時、每週）需要 Mac 上有登入訂閱方案的 `claude` CLI（`~/.local/bin/claude`）；沒有的話額度頁會留空。
+- Claude 額度（5 小時、每週）需要 Mac 上有登入訂閱方案的 `claude` CLI（`~/.local/bin/claude`）；沒有的話「額度」頁會留空。
 - 「各家」頁的 ChatGPT 額度與「Codex」頁需要 Mac 上有登入過的 `codex` CLI；「各家」頁的 Antigravity 額度需要登入過的 `agy` CLI，「Antigravity」頁另外讀本機的 `agy` CLI 對話紀錄（`~/.gemini/antigravity-cli/brain/`）。
   每次匯出時，Mac 用它們自己的查詢讀額度（`codex app-server` 的 `account/rateLimits/read`、`agy -p /usage`），本工具不讀任何登入資料。
 
@@ -226,50 +230,59 @@ bash install.sh
 
 | 位置 | 用途 |
 | --- | --- |
-| `~/.claude/token-usage/claude-usage-widget` | 背景服務的執行檔：`export` 每 5 分鐘讀本機 CLI 紀錄，寫 `usage-daily.csv`（帳本）與 iCloud 的 `claude-usage.json` |
+| `~/.ai-usage-widget/ai-usage-widget` | 背景服務的執行檔：`export` 每 5 分鐘讀本機 CLI 紀錄與額度，寫 `usage-daily.csv`、`antigravity-daily.csv`（帳本）與 iCloud 的 `ai-usage.json` |
 | `doctor.sh` | 健檢：安裝前後都能跑，逐項列出 `[OK]`／`[!!]`／`[--]` 與修法 |
-| `~/Library/LaunchAgents/claude-usage-widget.export.plist` | 每 5 分鐘執行一次匯出的背景服務 |
-| iCloud `Scriptable/Claude Token 用量.js` | iPhone 小工具腳本 |
+| `~/Library/LaunchAgents/ai-usage-widget.export.plist` | 每 5 分鐘執行一次匯出的背景服務 |
+| iCloud `Scriptable/AI Token 用量.js` | iPhone 小工具腳本（含 10 份各頁腳本複本） |
 
-第一次安裝後，macOS 會跳出視窗詢問是否允許 `claude-usage-widget` 取用 iCloud 雲碟的檔案，請按「允許」。
+第一次安裝後，macOS 會跳出視窗詢問是否允許 `ai-usage-widget` 取用 iCloud 雲碟的檔案，請按「允許」。
 沒按之前背景匯出每次卡 2 分鐘後失敗，小工具不會更新；按了之後，之後更新 Mac 端也不必再按。
 
 立刻重跑一次匯出：
 
 ```bash
-launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
+launchctl kickstart -k gui/$(id -u)/ai-usage-widget.export
 ```
 
-> 注意：`claude-usage.json` 只能由背景服務寫。從終端機直接執行 `claude-usage-widget export` 寫 iCloud 的檔案，
+> 注意：`ai-usage.json` 只能由背景服務寫。從終端機直接執行 `ai-usage-widget export` 寫 iCloud 的檔案，
 > 之後背景服務可能永遠卡在開檔（macOS 對 iCloud 檔案的限制）。要手動測試請加
 > `USAGE_WIDGET_DIR=/tmp/某個資料夾` 寫到別處。
 
+## 從舊版 `claude-usage-widget` 升級
+
+在 repo 執行 `bash install.sh` 即可自動遷移：
+
+1. 停掉並移除舊版 `claude-usage-widget.*` LaunchAgent。
+2. 若 `~/.ai-usage-widget/` 尚未建立帳本與牌價快取，從 `~/.claude/token-usage/` 複製 `usage-daily.csv`、`antigravity-daily.csv` 與 `api-prices.json`（舊資料夾保留備份）。
+3. 把 Scriptable 的 `claude-usage-settings.json` 遷移為 `ai-usage-settings.json`，並清除舊版 `Claude Token 用量*.js` 與 `claude-usage*.json`。
+4. 因為執行檔換成 `ai-usage-widget`，macOS 會再問一次是否允許它取用 iCloud 雲碟的檔案，請按「允許」；iPhone 主畫面小工具請重新編輯並選擇「AI Token 用量」或「AI Token 用量・<頁名>」。
+
 ## iPhone 端
 
-1. 打開 Scriptable，等「Claude Token 用量」出現在腳本清單（iCloud 同步可能要一兩分鐘；如果安裝 Mac 端時還沒裝 Scriptable，背景匯出會在 5 分鐘內自動補上腳本）。點一下執行，可預覽每一頁。
+1. 打開 Scriptable，等「AI Token 用量」出現在腳本清單（iCloud 同步可能要一兩分鐘；如果安裝 Mac 端時還沒裝 Scriptable，背景匯出會在 5 分鐘內自動補上腳本）。點一下執行，可預覽每一頁。
 2. 長按主畫面空白處 → 左上「＋」→ 搜尋 Scriptable → 選尺寸 → 加入。
-3. 長按新的小工具 → 編輯小工具：Script 選想看的頁面——「Claude Token 用量」（用量）或「Claude Token 用量・速度」等。
+3. 長按新的小工具 → 編輯小工具：Script 選想看的頁面——「AI Token 用量」（用量）或「AI Token 用量・各家」、「AI Token 用量・速度」等。
 4. 想多頁，就加多個小工具，或疊成「智慧型堆疊」上下滑。
 
 選用：讓資料更常更新——「捷徑」→ 自動化 →「＋」→ App → 選常開的 App、勾「已關閉」、「立即執行」→
-動作加 Scriptable 的「Run Script」選「Claude Token 用量」。從捷徑執行時不會跳選單，只會更新手機上的資料。
+動作加 Scriptable 的「Run Script」選「AI Token 用量」。從捷徑執行時不會跳選單，只會更新手機上的資料。
 
 ## 修改
 
-- 版面都在 `ios/Claude Token 用量.js`，每一頁是一個函式：`usagePage`、`funPage`、`morePage`、`limitsPage`、`othersPage`、`codexPage`、`antigravityPage`、`calendarPage`、`insightPage`、`speedPage`、`costPage`，鎖定畫面是 `lockPage`。
+- 版面都在 `ios/AI Token 用量.js`，每一頁是一個函式：`usagePage`、`funPage`、`morePage`、`limitsPage`、`othersPage`、`codexPage`、`antigravityPage`、`calendarPage`、`insightPage`、`speedPage`、`costPage`，鎖定畫面是 `lockPage`。
   大尺寸用 `BIG` 與 `S(小, 大)` 切換字級；`contentWidth(family)` 從 `WIDGET_WIDTHS`（Apple 公布的各機型小工具寬度）算內容寬；固定寬度的列超過它，左右兩邊就會被邊框切掉。
   表上沒有的新機型，在小工具的 Parameter 填「尺規」，讀出實際寬度後加一列。
 - 資料欄位在 Mac 端 `mac/summary.go` 的 `summary`（`summarize` 與 `export` 組出來）；加欄位後小工具才讀得到。
-  Mac 端是 Go，改完執行 `bash mac/build.sh`（測試＋重編 `mac/claude-usage-widget`），把執行檔和原始碼一起 commit，再重跑 `bash install.sh`。
+  Mac 端是 Go，改完執行 `bash mac/build.sh`（測試＋重編 `mac/ai-usage-widget`），把執行檔和原始碼一起 commit，再重跑 `bash install.sh`。
 - 預覽：不用 iPhone 也能看版面。
 
   ```bash
-  cp "ios/Claude Token 用量.js" tools/preview/w.js
+  cp "ios/AI Token 用量.js" tools/preview/w.js
   cd tools/preview && python3 -m http.server 8765
   ```
 
   用瀏覽器開 `http://127.0.0.1:8765/?data=sample.json`（示範資料），預設畫前 4 頁（用量、趣味、更多、額度）× 3 尺寸，其他頁用 `&pages=各家,Codex,Antigravity,日曆,洞察,速度,費用`（加 `&lock=1` 看鎖定畫面）；
-  `&pages=額度,速度` 只看指定頁；`&pages=&only=large&shot=1` 只畫一個小工具（README 的圖就是這樣截的）。想看自己的資料，把 iCloud 的 `claude-usage.json` 複製到 `tools/preview/`，網址拿掉 `?data=sample.json`。
+  `&pages=額度,速度` 只看指定頁；`&pages=&only=large&shot=1` 只畫一個小工具（README 的圖就是這樣截的）。想看自己的資料，把 iCloud 的 `ai-usage.json` 複製到 `tools/preview/`，網址拿掉 `?data=sample.json`。
   內容比小工具寬或高的會標紅框。預覽器的尺寸預設是在 402pt 寬的 iPhone 量的（中、大 360pt 寬，大尺寸 359pt 高），
   加 `&screen=393x852` 換成其他 iPhone（尺寸取自 Apple 的規格表）；
   實機字寬會略有差異，最後以手機為準。
@@ -279,9 +292,9 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 
 - 只讀本機檔案：`~/.claude/projects/**/*.jsonl`（token 數、時間、工具名稱、專案資料夾名稱，以及停止原因、思考時間、工具是否出錯、權限決定等統計欄位）與 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`。**不讀對話內容。**
 - 會寫進你自己 iCloud 的內容：用量數字與專案資料夾名稱。若專案名稱敏感，分享截圖前請留意。
-- 額度由 `claude -p /usage --no-session-persistence`、`codex app-server` 的 `account/rateLimits/read` 與 `agy -p /usage` 取得；程式本身不讀取任何登入憑證，也不呼叫模型、不花 token。
+- 額度與 Codex 統計由 `claude -p /usage --no-session-persistence`、`codex app-server` 的 `account/rateLimits/read` 與 `account/usage/read`、`agy -p /usage` 取得；程式本身不讀取任何登入憑證，也不呼叫模型、不花 token。
 - 「快取省下」與金額依公開 API 定價估算，不是你的實際帳單。
-- 本專案與 Anthropic 無關。
+- 本專案與 Anthropic、OpenAI、Google 無關。
 
 ## 移除
 
@@ -289,12 +302,12 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 bash uninstall.sh
 ```
 
-再到 iPhone 刪除小工具與 Scriptable 腳本；不要的資料刪 `~/.claude/token-usage/`。
+再到 iPhone 刪除小工具與 Scriptable 腳本；不要的資料刪 `~/.ai-usage-widget/`（若有舊版備份則刪 `~/.claude/token-usage/`）。
 
 ## 更新紀錄
 
 見 [CHANGELOG.md](CHANGELOG.md)。
 
-## 授權
+## 授權與來源
 
-MIT License，歡迎自由使用與修改。本專案與 Anthropic 無關。
+MIT License，歡迎自由使用與修改。本專案 fork 自 [zeuikli/claude-usage-widget](https://github.com/zeuikli/claude-usage-widget)，與 Anthropic、OpenAI、Google 無關。

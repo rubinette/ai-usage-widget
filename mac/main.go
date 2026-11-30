@@ -1,10 +1,10 @@
-// Command claude-usage-widget is the Mac side of the Claude usage widget.
+// Command ai-usage-widget is the Mac side of the AI usage widget (Claude Code, Codex, Antigravity).
 //
-//	claude-usage-widget export        launchd, every 5 minutes: usage-daily.csv and the widget's claude-usage.json
-//	claude-usage-widget check FILE    doctor.sh: report on a claude-usage.json
+//	ai-usage-widget export        launchd, every 5 minutes: ledgers and the widget's ai-usage.json
+//	ai-usage-widget check FILE    doctor.sh: report on an ai-usage.json
 //
-// Its state (the usage-daily.csv ledger, the price cache and a copy of the widget script) lives next
-// to the executable, which install.sh puts in ~/.claude/token-usage.
+// Its state (the ledgers, the price cache and a copy of the widget script) lives next
+// to the executable, which install.sh puts in ~/.ai-usage-widget.
 package main
 
 import (
@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const usageText = `usage: claude-usage-widget export | check FILE
+const usageText = `usage: ai-usage-widget export | check FILE
 `
 
 const (
@@ -58,9 +58,9 @@ func main() {
 // env is everything export takes from outside the transcripts, read once here.
 type env struct {
 	now         time.Time
-	home        string // transcripts in .claude/projects
-	state       string // the ledger, the price cache and the widget script copy
-	widget      string // Scriptable's iCloud folder: claude-usage.json and the page scripts
+	home        string // transcripts in .claude/projects and .gemini/antigravity-cli/brain
+	state       string // the ledgers, the price cache and the widget script copy
+	widget      string // Scriptable's iCloud folder: ai-usage.json and the page scripts
 	days        int    // how far back the ledger is recounted from transcripts
 	fetchPrices bool
 	pageScripts bool

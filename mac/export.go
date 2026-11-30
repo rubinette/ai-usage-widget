@@ -1,6 +1,7 @@
 package main
 
-// Claude token usage from local Claude Code CLI transcripts (~/.claude/projects/**/*.jsonl).
+// AI CLI usage exporter: scans local Claude Code CLI transcripts (~/.claude/projects/**/*.jsonl)
+// and Antigravity CLI transcripts, reads plan limits and Codex daily usage, and writes ai-usage.json.
 //
 // usage-daily.csv has one row per local day, model and app with input
 // (uncached), output, cache_write, cache_read and the number of replies. Each reply is counted once (the same message
@@ -26,7 +27,10 @@ import (
 	"unicode"
 )
 
-const widgetScript = "Claude Token 用量.js"
+const (
+	widgetTitle  = "AI Token 用量"
+	widgetScript = widgetTitle + ".js"
+)
 
 // The pages that get a script of their own; the main script is the usage page.
 var pages = []string{"趣味", "更多", "額度", "各家", "Codex", "Antigravity", "日曆", "洞察", "速度", "費用"}
@@ -66,7 +70,7 @@ func export(e env) error {
 		}
 		// Written in place, never renamed onto: see inTime.
 		if err := inTime(func() error {
-			return os.WriteFile(filepath.Join(e.widget, "claude-usage.json"), b.Bytes(), 0o644)
+			return os.WriteFile(filepath.Join(e.widget, "ai-usage.json"), b.Bytes(), 0o644)
 		}); err != nil {
 			return err
 		}
@@ -82,7 +86,7 @@ func export(e env) error {
 func inTime(f func() error) error {
 	t := time.AfterFunc(2*time.Minute, func() {
 		fmt.Fprintln(os.Stderr, "寫入 Scriptable 的 iCloud 資料夾卡住超過 2 分鐘。第一次安裝時 macOS 會跳出視窗，"+
-			"詢問是否允許 claude-usage-widget 取用 iCloud 雲碟的檔案，請按「允許」；之後下一次匯出（5 分鐘內）就會成功。")
+			"詢問是否允許 ai-usage-widget 取用 iCloud 雲碟的檔案，請按「允許」；之後下一次匯出（5 分鐘內）就會成功。")
 		os.Exit(1)
 	})
 	defer t.Stop()
@@ -665,7 +669,7 @@ func writeLedger(path string, rows *ordered[rowKey, counts]) error {
 
 // copyScripts puts the widget script into the Scriptable folder if it is missing there (Scriptable was set up after
 // install.sh ran; install.sh keeps a copy next to this program), and writes one copy per page, named
-// "Claude Token 用量・<頁名>.js": in the widget's Script picker the user chooses the page instead of typing a Parameter.
+// "AI Token 用量・<頁名>.js": in the widget's Script picker the user chooses the page instead of typing a Parameter.
 // The copies follow the main script in iCloud, also after an in-app update, and are rewritten only when they differ.
 func copyScripts(e env) error {
 	src, dst := filepath.Join(e.state, widgetScript), filepath.Join(e.widget, widgetScript)
@@ -694,7 +698,7 @@ func copyScripts(e env) error {
 		return nil
 	}
 	for _, page := range pages {
-		c := filepath.Join(e.widget, "Claude Token 用量・"+page+".js")
+		c := filepath.Join(e.widget, widgetTitle+"・"+page+".js")
 		if slices.Contains(e.skipPages, page) {
 			if err := os.Remove(c); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err

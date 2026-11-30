@@ -26,7 +26,7 @@ var update = flag.Bool("update", false, "rewrite each case's want/ from this pro
 //	home/    $HOME. A folder name under .claude/projects containing _HOME_ gets the home path there, "/" as "-".
 //	state/   the files next to the executable (ledger, price cache, widget script)
 //	mtimes   optional: "<minutes before now>\t<path under home>" lines; every other file then gets now - 1 minute
-//	want/    usage-daily.csv and widget/, the folder export writes claude-usage.json and the page scripts to
+//	want/    usage-daily.csv and widget/, the folder export writes ai-usage.json and the page scripts to
 func TestExport(t *testing.T) {
 	loc, err := time.LoadLocation("Asia/Taipei")
 	if err != nil {
@@ -274,15 +274,15 @@ func TestSkipPages(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(e.state, widgetScript), js, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(e.widget, "Claude Token 用量・Codex.js"), js, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(e.widget, "AI Token 用量・Codex.js"), js, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := copyScripts(e); err != nil {
 		t.Fatal(err)
 	}
 	got := files(t, e.widget)
-	want := []string{"Claude Token 用量.js", "Claude Token 用量・日曆.js", "Claude Token 用量・更多.js", "Claude Token 用量・洞察.js",
-		"Claude Token 用量・費用.js", "Claude Token 用量・趣味.js", "Claude Token 用量・速度.js", "Claude Token 用量・額度.js", "Claude Token 用量・各家.js"}
+	want := []string{"AI Token 用量.js", "AI Token 用量・日曆.js", "AI Token 用量・更多.js", "AI Token 用量・洞察.js",
+		"AI Token 用量・費用.js", "AI Token 用量・趣味.js", "AI Token 用量・速度.js", "AI Token 用量・額度.js", "AI Token 用量・各家.js"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
