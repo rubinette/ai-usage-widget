@@ -1,9 +1,9 @@
 // Variables used by Scriptable.
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-brown; icon-glyph: chart-bar;
-// Claude token 用量小工具。資料來自 Mac 上 ~/.claude/token-usage/export_usage.py
+// Claude token 用量小工具。資料來自 Mac 上 ~/.claude/token-usage/claude-usage-widget export
 // 寫到 iCloud Drive 的 claude-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、狀態、寵物、額度、日曆、洞察、速度、費用）。
+// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、狀態、寵物、額度、各家、日曆、洞察、速度、費用）。
 
 const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "claude-usage.json");
@@ -26,7 +26,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30";
+const VERSION = "2026.11.30.1";
 const REPO = "rubinette/claude-usage-widget";  // a fork of zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-state.json");
@@ -1036,6 +1036,125 @@ function limitsPage(w, d, family) {
   else heartbeatLine(w, d, 11, true);
 }
 
+// ---- 各家：every plan's limits at a glance ----
+// Claude's own limits first, then one pool per entry the Mac read from another tool's CLI (ChatGPT, Antigravity).
+function planPools(d) {
+  return [{ name: "Claude", models: null, plan: null, limits: mainLimits(d) }].concat(d.others.map(o => ({
+    name: o.name, models: o.models, plan: o.plan ? o.plan.charAt(0).toUpperCase() + o.plan.slice(1) : null, limits: o.limits || [] })));
+}
+// The two windows small and medium show as columns, so every pool's 每週 lines up (large lists every limit).
+const WINDOWS = ["5 小時", "每週"];
+function windows(pool) { return WINDOWS.map(c => pool.limits.find(x => x.label === c)); }
+// 「04:12 重置」 under a day away, so it is still right when iOS redraws late; 「週一重置」 beyond; 「未使用」 for an idle pool.
+function poolReset(x) {
+  if (x.source === "desktop") return "舊紀錄";
+  if (!x.resets && !x.percent) return "未使用";
+  if (!canTick(x)) return resetText(x, true);
+  const df = new DateFormatter();
+  df.dateFormat = "HH:mm";
+  return df.string(new Date(x.resets)) + " 重置";
+}
+// 「5 小時  42% ████░░░  還有 1:46:15」: one line per limit on the large page.
+function poolRow(w, x, width) {
+  const p = limitPct(x), r = w.addStack();
+  r.centerAlignContent();
+  const box = (bw, right) => { const s = r.addStack(); s.size = new Size(bw, 0); s.centerAlignContent(); if (right) s.addSpacer(); return s; };
+  const lw = 38, pw = 34, rw = 96, bw = width - lw - pw - rw - 16;
+  label(box(lw), x.label, 11, C.dim);
+  label(box(pw, true), p + "%", 12, limitColor(p), "bold");
+  r.addSpacer(8);
+  addImg(r, progress(bw, p, limitColor(p), 6), bw, 6);
+  r.addSpacer(8);
+  const rs = box(rw, true);
+  if (canTick(x)) {
+    label(rs, "還有 ", 10, C.dim);
+    liveDate(rs, new Date(x.resets), "timer", 10, C.dim, 36);
+  } else label(rs, poolReset(x), 10, C.dim);
+}
+function othersPage(w, d, family) {
+  if (!Array.isArray(d.others)) return oldData(w, "各家額度", d);
+  const pools = planPools(d), cw = contentWidth(family);
+  if (family === "small") {
+    // A table: one row per pool, 5 小時 and 每週 in two columns; pools of one tool sit under its name.
+    header(w, d, "各家");
+    const colW = 32, nw = cw - colW * WINDOWS.length;
+    w.addSpacer(4);
+    const h = w.addStack();
+    h.addSpacer(nw);
+    WINDOWS.forEach(c => { const s = h.addStack(); s.size = new Size(colW, 0); s.addSpacer(); label(s, c, 8, C.dim); });
+    pools.forEach((pool, i) => {
+      if (pool.models && pools[i - 1].name !== pool.name) { w.addSpacer(3); label(w, pool.name, 9, C.dim, "bold"); }
+      w.addSpacer(3);
+      const r = w.addStack();
+      r.centerAlignContent();
+      const n = r.addStack();
+      n.size = new Size(nw, 0);
+      if (pool.models) n.addSpacer(4);
+      label(n, pool.models || pool.name, 10, C.text, "bold");
+      n.addSpacer();
+      if (!pool.limits.length) return label(r, "沒讀到額度", 9, C.dim);
+      windows(pool).forEach(x => {
+        const p = x ? limitPct(x) : null;
+        const s = r.addStack();
+        s.size = new Size(colW, 0);
+        s.addSpacer();
+        label(s, p === null ? "–" : p + "%", 11, p === null ? C.dim : limitColor(p), "bold");
+      });
+    });
+  } else if (family === "medium") {
+    // One line per pool: its name (models or plan underneath), then two cells of 「5 小時 42%  04:12 重置」 over a bar.
+    header(w, d, "各家方案額度");
+    const tw = Math.floor(cw * 0.28), cellW = Math.floor((cw - tw - 12) / 2);
+    pools.forEach((pool, i) => {
+      if (i) w.addSpacer(); else w.addSpacer(6);
+      const r = w.addStack();
+      r.centerAlignContent();
+      const t = r.addStack();
+      t.size = new Size(tw, 0);
+      t.layoutVertically();
+      label(t, pool.name, 11, C.text, "bold");
+      const sub = [pool.models, pool.plan].filter(Boolean).join(" ");
+      if (sub) label(t, sub, 8, C.dim);
+      if (!pool.limits.length) return label(r, "這次沒讀到額度", 9, C.dim);
+      windows(pool).forEach((x, j) => {
+        if (j) r.addSpacer(12);
+        const c = r.addStack();
+        c.size = new Size(cellW, 0);
+        c.layoutVertically();
+        if (!x) return;
+        const p = limitPct(x);
+        const top = c.addStack();
+        top.centerAlignContent();
+        label(top, x.label + " ", 9, C.dim);
+        label(top, p + "%", 11, limitColor(p), "bold");
+        top.addSpacer();
+        label(top, poolReset(x), 8, C.dim);
+        c.addSpacer(2);
+        addImg(c, progress(cellW, p, limitColor(p), 5), cellW, 5);
+      });
+    });
+  } else {
+    // Every pool with its rows; the pools spread over the height.
+    header(w, d, "各家方案額度");
+    pools.forEach((pool, i) => {
+      if (i) w.addSpacer(); else w.addSpacer(10);
+      label(w, pool.name + (pool.models ? "・" + pool.models : "") + (pool.plan ? " " + pool.plan : ""), 13, C.text, "bold");
+      if (!pool.limits.length) return label(w, "這次沒讀到額度", 11, C.dim);
+      pool.limits.forEach(x => { w.addSpacer(4); poolRow(w, x, cw); });
+    });
+  }
+  if (!d.others.length) {
+    w.addSpacer(S(6, 10));
+    label(w, "這台 Mac 沒找到 Codex 或 Antigravity", S(9, 11), C.dim).lineLimit = 2;
+  }
+  w.addSpacer();
+  if (family !== "small") return;
+  // Small: when the fullest limit frees up again, the question the table leaves open.
+  let top = null;
+  pools.forEach(pool => pool.limits.forEach(x => { if (limitPct(x) > (top ? limitPct(top.x) : 0)) top = { pool, x }; }));
+  if (top) label(w, "最滿 " + (top.pool.models || top.pool.name) + " " + top.x.label + "・" + poolReset(top.x), 9, C.dim);
+}
+
 // ---- 日曆：半年熱力圖 ----
 function calendarGrid(cal, weeks, width, gap, showMonths) {
   const cell = (width - gap * (weeks - 1)) / weeks;
@@ -1612,7 +1731,7 @@ async function settingsPage(data) {
 }
 
 // ---------- 主程式 ----------
-const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["狀態", statusPage], ["寵物", petPage], ["額度", limitsPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
+const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["狀態", statusPage], ["寵物", petPage], ["額度", limitsPage], ["各家", othersPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
 // Page copies made by the Mac are named "Claude Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
 const MAIN_SCRIPT = "Claude Token 用量";
@@ -1628,6 +1747,7 @@ function pickPage(param) {
   if (p.includes("速度") || p.includes("speed")) return speedPage;
   if (p.includes("洞察") || p.includes("insight")) return insightPage;
   if (p.includes("日曆") || p.includes("calendar")) return calendarPage;
+  if (["各家", "chatgpt", "codex", "antigravity", "gemini"].some(k => p.includes(k))) return othersPage;
   if (p.includes("額度") || p.includes("limit")) return limitsPage;
   if (p.includes("寵物") || p.includes("小克") || p.includes("pet")) return petPage;
   if (p.includes("狀態") || p.includes("status")) return statusPage;
