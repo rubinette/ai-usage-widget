@@ -1,11 +1,10 @@
 package main
 
-// Claude token usage from local Claude Code transcripts (~/.claude/projects/**/*.jsonl).
+// Claude token usage from local Claude Code CLI transcripts (~/.claude/projects/**/*.jsonl).
 //
-// usage-daily.csv has one row per local day, model and app (Claude Desktop's Code tab or the CLI) with input
+// usage-daily.csv has one row per local day, model and app with input
 // (uncached), output, cache_write, cache_read and the number of replies. Each reply is counted once (the same message
-// id and request id can appear on several lines). Desktop chat conversations are kept on Claude's servers and are not
-// in these files.
+// id and request id can appear on several lines).
 
 import (
 	"bufio"
@@ -30,7 +29,7 @@ import (
 const widgetScript = "Claude Token 用量.js"
 
 // The pages that get a script of their own; the main script is the usage page.
-var pages = []string{"趣味", "更多", "狀態", "寵物", "額度", "各家", "Codex", "Antigravity", "日曆", "洞察", "速度", "費用"}
+var pages = []string{"趣味", "更多", "額度", "各家", "Codex", "Antigravity", "日曆", "洞察", "速度", "費用"}
 
 func export(e env) error {
 	p := loadPrices(e)
@@ -56,11 +55,9 @@ func export(e env) error {
 			return err
 		}
 		sum := summarize(e, s, p.meta)
-		sum.Live, sum.RemoteSessions = liveSessions(e)
 		sum.Limits = planLimits(e)
 		sum.Others, sum.Codex = otherPlans(e)
 		sum.Antigravity = agyUsage
-		sum.Heartbeat = readHeartbeat(e.state)
 		var b bytes.Buffer
 		enc := json.NewEncoder(&b)
 		enc.SetEscapeHTML(false)
@@ -157,7 +154,6 @@ type scan struct {
 	hours             [24][2]int64              // replies, output tokens by local hour
 	weekdays          [7]int64                  // replies by weekday, Monday first
 	projects          ordered[string, [2]int64] // tokens, replies
-	apps              map[string]int64          // uncached input + output by app
 	cost, costNoCache float64                   // API-price estimate, and the same if every cached token were plain input
 	costDay           map[string]float64
 	costModel         ordered[string, float64]
@@ -185,7 +181,7 @@ func newScan(e env, p prices) *scan {
 	}
 	return &scan{root: filepath.Join(e.home, ".claude/projects"), homePrefix: strings.ReplaceAll(e.home, "/", "-"),
 		today: e.now.Format(dateLayout), since: day(e.days), start30: day(29), prices: p,
-		seen: map[replyKey]bool{}, toolIDs: map[string]bool{}, apps: map[string]int64{}, costDay: map[string]float64{},
+		seen: map[replyKey]bool{}, toolIDs: map[string]bool{}, costDay: map[string]float64{},
 		unpriced: map[string]bool{}, sessions: map[string]*session{}, ins: map[string]int64{}, branches: map[string]bool{}}
 }
 
@@ -233,7 +229,6 @@ type entry struct {
 	ParentUUID         string          `json:"parentUuid"`
 	RequestID          string          `json:"requestId"`
 	SessionID          string          `json:"sessionId"`
-	Entrypoint         string          `json:"entrypoint"`
 	Version            string          `json:"version"`
 	GitBranch          string          `json:"gitBranch"`
 	IsSidechain        bool            `json:"isSidechain"`
@@ -278,9 +273,6 @@ type block struct {
 	Text      string `json:"text"`
 	IsError   bool   `json:"is_error"`
 	ToolUseID string `json:"tool_use_id"`
-	Input     struct {
-		Ask string `json:"ask"`
-	} `json:"input"`
 }
 
 // decode is json.Unmarshal that keeps the fields it could read when another one has an unexpected type.
@@ -300,20 +292,20 @@ func isObject(raw json.RawMessage) bool {
 	return len(r) > 0 && r[0] == '{'
 }
 
-// listBlocks reads content that is a list of blocks, skipping items that are not objects. ok is false for any other
-// content (a string prompt, null, missing).
-func listBlocks(raw json.RawMessage) (bs []block, ok bool) {
+// listBlocks reads content that is a list of blocks, skipping items that are not objects.
+func listBlocks(raw json.RawMessage) []block {
 	var items []json.RawMessage
 	if isNull(raw) || json.Unmarshal(raw, &items) != nil {
-		return nil, false
+		return nil
 	}
+	var bs []block
 	for _, it := range items {
 		var b block
 		if isObject(it) && decode(it, &b) {
 			bs = append(bs, b)
 		}
 	}
-	return bs, true
+	return bs
 }
 
 // parseTime reads a transcript timestamp, to the microsecond.
@@ -395,16 +387,14 @@ func (s *scan) line(ln []byte, path string, uuidTS map[string]string, reps *orde
 	if recent {
 		// One reply can be split over several lines that share its id, each with other content blocks, so tool calls
 		// and thinking blocks are counted per block, and the reply's speed from all its lines, before the dedup below.
-		bs, _ := listBlocks(m.Content)
+		bs := listBlocks(m.Content)
 		for _, b := range bs {
 			switch b.Type {
 			case "tool_use":
 				if !s.toolIDs[b.ID] {
 					s.toolIDs[b.ID] = true
-					if name := cmp.Or(b.Name, "?"); !strings.HasPrefix(name, "mcp__ccd_turn") {
-						parts := strings.Split(name, "__")
-						*s.tools.at(parts[len(parts)-1])++
-					}
+					parts := strings.Split(cmp.Or(b.Name, "?"), "__")
+					*s.tools.at(parts[len(parts)-1])++
 				}
 			case "thinking":
 				s.thinking++
@@ -427,13 +417,9 @@ func (s *scan) line(ln []byte, path string, uuidTS map[string]string, reps *orde
 		return
 	}
 	s.seen[key] = true
-	app := "CLI"
-	if d.Entrypoint == "claude-desktop" {
-		app = "Desktop"
-	}
 	day := t.Format(dateLayout)
 	v := [4]int64{u.Input, u.Output, u.CacheWrite, u.CacheRead}
-	row := s.rows.at(rowKey{day, model, app})
+	row := s.rows.at(rowKey{day, model, "CLI"})
 	for i, n := range v {
 		row[i] += n
 	}
@@ -476,7 +462,6 @@ func (s *scan) line(ln []byte, path string, uuidTS map[string]string, reps *orde
 			s.todaySpan[1] = hm
 		}
 	}
-	s.apps[app] += v[0] + v[1]
 	if v[1] > s.longestTokens {
 		s.longestTokens, s.longestDay = v[1], day
 	}
@@ -554,7 +539,7 @@ func (s *scan) other(d *entry) {
 		}
 	}
 	c := d.Message.Content
-	bs, _ := listBlocks(c)
+	bs := listBlocks(c)
 	var prompt string
 	if !isNull(c) && json.Unmarshal(c, &prompt) == nil {
 		bs = []block{{Type: "text", Text: prompt}}
@@ -724,21 +709,6 @@ func copyScripts(e env) error {
 		}
 	}
 	return nil
-}
-
-func readHeartbeat(dir string) map[string]json.RawMessage {
-	b, err := os.ReadFile(filepath.Join(dir, "heartbeat.json"))
-	if err != nil {
-		return nil
-	}
-	var hb map[string]json.RawMessage
-	if json.Unmarshal(b, &hb) != nil || hb == nil {
-		return nil
-	}
-	var events []json.RawMessage
-	json.Unmarshal(hb["events"], &events)
-	hb["events"], _ = json.Marshal(append([]json.RawMessage{}, events[max(0, len(events)-5):]...))
-	return hb
 }
 
 // prefix is the first n characters of s.

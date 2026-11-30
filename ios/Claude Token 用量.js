@@ -3,7 +3,7 @@
 // icon-color: deep-brown; icon-glyph: chart-bar;
 // Claude token 用量小工具。資料來自 Mac 上 ~/.claude/token-usage/claude-usage-widget export
 // 寫到 iCloud Drive 的 claude-usage.json（Mac 每 5 分鐘更新一次）。
-// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、狀態、寵物、額度、各家、Codex、Antigravity、日曆、洞察、速度、費用）。
+// 頁面：在「編輯小工具」的 Script 選「Claude Token 用量」或「Claude Token 用量・<頁名>」（趣味、更多、額度、各家、Codex、Antigravity、日曆、洞察、速度、費用）。
 
 const fm = FileManager.iCloud();
 const path = fm.joinPath(fm.documentsDirectory(), "claude-usage.json");
@@ -26,7 +26,7 @@ const C = {
 };
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.3";
+const VERSION = "2026.11.30.4";
 const REPO = "rubinette/claude-usage-widget";  // a fork of zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "claude-usage-state.json");
@@ -34,7 +34,6 @@ const DEFAULTS = {
   notifyReset: true,       // 5 小時／每週額度重置時推播
   notifyHigh: true,        // 5 小時額度超過門檻時推播
   highAt: 80,              // 門檻（%）
-  notifyWaiting: true,     // 有 session 等你回應時推播
   transparent: false,      // 透明背景（iOS 27.2 以上）
   theme: "default",        // default | warm | night
   weeklyReminder: false,   // 每週額度超過門檻時建一則提醒事項
@@ -231,7 +230,7 @@ function liveDate(stack, date, style, size, color, width, weight) {
 }
 // Time left until x resets, ticking: 「1:45:12」. Only under 24 hours (a timer reads badly beyond that).
 function canTick(x) {
-  if (!x || !x.resets || x.source === "desktop") return false;
+  if (!x || !x.resets) return false;
   const ms = new Date(x.resets) - Date.now();
   return ms > 0 && ms < 86400000;
 }
@@ -402,11 +401,10 @@ function ring(size, pct, color, sub) {
   return dc.getImage();
 }
 
-// ---------- 額度與心跳 ----------
+// ---------- 額度 ----------
 function limitColor(p) { return p >= 80 ? C.bad : p >= 50 ? C.warn : C.good; }
 function limitPct(x) { return x.resets && new Date(x.resets) <= Date.now() ? 0 : x.percent; }
 function resetText(x, short) {
-  if (x.source === "desktop") return (short ? "舊紀錄 " : "Desktop 舊紀錄 ") + shortTime(x.at);
   if (!x.resets) return "";
   const t = new Date(x.resets), mins = Math.round((t - Date.now()) / 60000);
   if (mins <= 0) return "已重置";
@@ -450,190 +448,6 @@ function limitRow(w, x, width) {
   } else label(h, resetText(x, false), S(9, 11), C.dim);
   w.addSpacer(S(3, 5));
   addImg(w, progress(width, p, limitColor(p), S(6, 8)), width, S(6, 8));
-}
-
-function heartbeat(d) {
-  const h = d.heartbeat;
-  if (!h) return { ok: false, known: false, short: "沒有心跳資料", text: "還沒有心跳資料" };
-  // Judge the heartbeat against the moment the Mac wrote this data, not the phone's clock: when the phone
-  // shows an old copy (iOS refreshed late, iCloud slow), that is stale data, not a stopped heartbeat.
-  // How old the data itself is shows in the header (orange after 90 minutes).
-  const age = (new Date(d.generated).getTime() - new Date(h.beat).getTime()) / 60000;
-  const problems = [];
-  if (age > 6) problems.push("心跳停了 " + Math.round(age) + " 分鐘（Mac 可能睡著）");
-  if (!h.app_running) problems.push(h.paused ? "Claude 沒開（已暫停自動重開）" : "Claude 沒開");
-  if (h.rc_serve === false) problems.push("Remote Control 關著");
-  if (!h.online) problems.push("連不到 Anthropic");
-  if (!h.keep_awake && h.on_ac && h.keep_awake_expected !== false) problems.push("防睡眠沒在跑");
-  if (problems.length) return { ok: false, known: true, short: problems[0].replace(/（.*）/, ""), text: problems.join("・") };
-  return { ok: true, known: true, short: "連線正常",
-    text: "Claude 開著・Remote Control 服務中" + (h.on_ac ? "・插電不睡" : "・用電池（會睡）") };
-}
-function heartbeatLine(w, d, size, short) {
-  const hb = heartbeat(d);
-  const r = w.addStack();
-  r.centerAlignContent();
-  sym(r, hb.ok ? "heart.fill" : hb.known ? "heart.slash.fill" : "heart", size, hb.ok ? C.good : hb.known ? C.bad : C.dim, "♥");
-  r.addSpacer(4);
-  label(r, short ? hb.short : hb.text, size, hb.ok ? C.dim : C.text);
-  return r;
-}
-
-// ---------- 狀態 ----------
-const STATE = {
-  question: ["等你回答", C.warn],
-  approval: ["可能等核可", C.warn],
-  decide: ["等你決定", C.warn],
-  unread: ["有新回覆", C.cache],
-  running: ["執行中", C.good],
-};
-const STATE_ICON = { question: "questionmark.circle.fill", approval: "hand.raised.fill", decide: "exclamationmark.circle.fill",
-                     unread: "envelope.badge.fill", running: "bolt.fill" };
-function counts(d) {
-  const live = d.live || [];
-  return {
-    waiting: live.filter(x => ["question", "approval", "decide"].includes(x.state)).length,
-    unread: live.filter(x => x.state === "unread").length,
-    running: live.filter(x => x.state === "running").length,
-  };
-}
-function sessionCard(w, x, width, withAsk) {
-  const st = STATE[x.state] || [x.state, C.dim];
-  const c = w.addStack();
-  c.backgroundColor = C.card;
-  c.cornerRadius = S(8, 10);
-  if (BIG) c.setPadding(8, 10, 8, 10); else c.setPadding(5, 8, 5, 8);
-  c.size = new Size(width, 0);
-  c.layoutVertically();
-  // Tap a row (medium/large) to open that session through Remote Control in the Claude app.
-  if (x.bridge && /^session_[A-Za-z0-9]+$/.test(x.bridge)) c.url = "https://claude.ai/code/" + x.bridge;
-  const r = c.addStack();
-  r.centerAlignContent();
-  sym(r, STATE_ICON[x.state] || "circle.fill", S(10, 12), st[1], "●");
-  r.addSpacer(S(5, 7));
-  // A long title gives way (slight shrink, then …) so the state on the right always shows.
-  label(r, x.title, S(11, 13), C.text).minimumScaleFactor = 0.85;
-  r.addSpacer();
-  label(r, st[0], S(10, 12), st[1], "bold");
-  if (withAsk && x.ask) { if (BIG) c.addSpacer(2); label(c, x.ask, S(9, 11), C.dim); }
-}
-
-function drawPet(mood, remoteOn, S) {
-  const dc = new DrawContext();
-  dc.size = new Size(S, S);
-  dc.opaque = false;
-  dc.respectScreenScale = true;
-  const k = S / 100;
-  const R = (x, y, w, h) => new Rect(x * k, y * k, w * k, h * k);
-  const P = (x, y) => new Point(x * k, y * k);
-  const body = new Color("#d97757"), dark = new Color("#3b2a22"), cheek = new Color("#f2a594");
-  const bob = mood === "call" ? -4 : mood === "sleep" || mood === "sleepy" ? 3 : 0;
-
-  // Antenna (the Remote Control): green with signal arcs when on, grey when off.
-  dc.setStrokeColor(dark);
-  dc.setLineWidth(2 * k);
-  const ant = new Path();
-  ant.move(P(50, 30 + bob));
-  ant.addQuadCurve(P(56, 12 + bob), P(46, 20 + bob));
-  dc.addPath(ant);
-  dc.strokePath();
-  dc.setFillColor(remoteOn ? new Color("#5fa55a") : new Color("#9a9893"));
-  dc.fillEllipse(R(52, 6 + bob, 9, 9));
-  if (remoteOn) {
-    dc.setStrokeColor(new Color("#5fa55a"));
-    dc.setLineWidth(1.6 * k);
-    [7, 12].forEach(r => {
-      const a = new Path();
-      a.move(P(56.5 + r * 0.7, 10.5 + bob - r * 0.7));
-      a.addQuadCurve(P(56.5 + r * 0.7, 10.5 + bob + r * 0.7), P(56.5 + r * 1.25, 10.5 + bob));
-      dc.addPath(a);
-      dc.strokePath();
-    });
-  }
-
-  // Feet, arms, body.
-  dc.setFillColor(body);
-  dc.fillEllipse(R(30, 84, 14, 9));
-  dc.fillEllipse(R(56, 84, 14, 9));
-  if (mood === "call") dc.fillEllipse(R(77, 34 + bob, 12, 20));   // waving arm up
-  else dc.fillEllipse(R(78, 56 + bob, 12, 16));
-  dc.fillEllipse(R(10, 56 + bob, 12, 16));
-  dc.fillEllipse(R(16, 28 + bob, 68, 60));
-
-  // Eyes.
-  dc.setFillColor(dark);
-  dc.setStrokeColor(dark);
-  dc.setLineWidth(2.4 * k);
-  const eyeY = 50 + bob;
-  if (mood === "sleep" || mood === "sleepy") {
-    [36, 58].forEach(x => {
-      const e = new Path();
-      e.move(P(x, eyeY));
-      e.addQuadCurve(P(x + 8, eyeY), P(x + 4, eyeY + 4));
-      dc.addPath(e);
-      dc.strokePath();
-    });
-  } else if (mood === "happy" || mood === "chill") {
-    [36, 58].forEach(x => {
-      const e = new Path();
-      e.move(P(x, eyeY + 2));
-      e.addQuadCurve(P(x + 8, eyeY + 2), P(x + 4, eyeY - 4));
-      dc.addPath(e);
-      dc.strokePath();
-    });
-  } else {
-    const big = mood === "call" ? 11 : 9;
-    [40, 62].forEach(x => {
-      dc.setFillColor(dark);
-      dc.fillEllipse(R(x - big / 2, eyeY - big / 2, big, big));
-      dc.setFillColor(Color.white());
-      dc.fillEllipse(R(x - big / 2 + 2, eyeY - big / 2 + 1.5, big / 3, big / 3));
-    });
-  }
-  // Cheeks and mouth.
-  dc.setFillColor(cheek);
-  dc.fillEllipse(R(26, 57 + bob, 10, 6));
-  dc.fillEllipse(R(66, 57 + bob, 10, 6));
-  dc.setFillColor(dark);
-  if (mood === "call") dc.fillEllipse(R(47, 60 + bob, 7, 7));
-  else if (mood === "sleep" || mood === "sleepy") dc.fillEllipse(R(48, 62 + bob, 5, 3));
-  else {
-    const m = new Path();
-    m.move(P(46, 61 + bob));
-    m.addQuadCurve(P(56, 61 + bob), P(51, 66 + bob));
-    dc.setLineWidth(2 * k);
-    dc.addPath(m);
-    dc.strokePath();
-  }
-
-  // Extras by mood.
-  dc.setFont(Font.boldSystemFont(14 * k));
-  if (mood === "call") {
-    dc.setFillColor(new Color("#e0a050"));
-    dc.fillEllipse(R(2, 8, 22, 22));
-    dc.setTextColor(Color.white());
-    dc.drawText("!", P(10, 9.5));
-  } else if (mood === "sleep" || mood === "sleepy") {
-    dc.setTextColor(new Color("#6a9bcc"));
-    dc.setFont(Font.boldSystemFont(11 * k));
-    dc.drawText("Z", P(74, 18));
-    dc.setFont(Font.boldSystemFont(8 * k));
-    dc.drawText("z", P(84, 10));
-  } else if (mood === "work") {
-    dc.setFillColor(new Color("#6a9bcc"));
-    const drop = new Path();
-    drop.move(P(80, 30));
-    drop.addQuadCurve(P(80, 42), P(74, 40));
-    drop.addQuadCurve(P(80, 30), P(86, 40));
-    dc.addPath(drop);
-    dc.fillPath();
-  } else if (mood === "happy") {
-    dc.setTextColor(new Color("#e0a050"));
-    dc.setFont(Font.boldSystemFont(12 * k));
-    dc.drawText("✦", P(4, 22));
-    dc.drawText("✦", P(84, 24));
-  }
-  return dc.getImage();
 }
 
 // ---------- 頁面 ----------
@@ -724,17 +538,13 @@ function funPage(w, d, family) {
   if (family === "medium") { w.addSpacer(); return; }
 
   w.addSpacer();
-  const app = d.apps || {}, appTotal = (app.Desktop || 0) + (app.CLI || 0);
   const tw = Math.floor((cw - 8) / 2);
   const g1 = w.addStack(); g1.spacing = 8;
   tile(g1, "最忙的一天", md(d.busiest.date), "實際 " + fmt(d.busiest.actual), C.actual, tw, 20);
   tile(g1, "最長的一次回覆", fmt((d.longest_reply || [0])[0]) + " token", "一次寫出的量", C.actual, tw, 20);
   w.addSpacer(8);
-  const g2 = w.addStack(); g2.spacing = 8;
   const top = (d.projects || [])[0];
-  tile(g2, "最常待的專案", top ? top[0] : "—", top ? num(top[2]) + " 次回覆" : "", C.cache, tw, 17);
-  tile(g2, "Desktop／CLI", appTotal ? Math.round((app.Desktop || 0) / appTotal * 100) + "%／" + Math.round((app.CLI || 0) / appTotal * 100) + "%" : "—",
-    "占實際使用", C.cache, tw, 20);
+  tile(w, "最常待的專案", top ? top[0] : "—", top ? num(top[2]) + " 次回覆" : "", C.cache, cw, 17);
 }
 
 const TOOL_NAMES = {
@@ -792,173 +602,15 @@ function morePage(w, d, family) {
   tile(g, "30 天寫出", (books >= 10 ? Math.round(books) : books.toFixed(1)) + " 本書", "一本 10 萬字粗估", C.cache, tw, 20);
 }
 
-function statusPage(w, d, family) {
-  w.url = "claude://";  // tap outside a session row: open the Claude app
-  if (!d.live) return oldData(w, "Claude 狀態", d);
-  const c = counts(d), live = d.live;
-  if (family === "small") {
-    header(w, d, "狀態");
-    w.addSpacer(8);
-    const r = w.addStack();
-    [["等你", c.waiting, c.waiting ? C.warn : C.dim], ["新回覆", c.unread, C.cache], ["執行中", c.running, C.good]].forEach(([t, n, col], i) => {
-      if (i) r.addSpacer();
-      const s = r.addStack();
-      s.layoutVertically();
-      label(s, String(n), 26, col, "round");
-      label(s, t, 9, C.dim, "bold");
-    });
-    w.addSpacer();
-    heartbeatLine(w, d, 10, true);
-    w.addSpacer(3);
-    const five = mainLimits(d)[0];
-    if (five) label(w, five.label + " " + limitPct(five) + "%・" + resetText(five, true), 9, C.dim);
-    return;
-  }
-  const cw = contentWidth(family);
-  header(w, d, "Claude 工作狀態");
-  w.addSpacer(6);
-  tiles(w, [
-    ["等你回應", c.waiting + " 個", "", c.waiting ? C.warn : C.dim],
-    ["有新回覆", c.unread + " 個", "", C.cache],
-    ["執行中", c.running + " 個", "", C.good],
-  ], cw, family === "large" ? 22 : 16);
-  w.addSpacer(family === "large" ? 14 : 6);
-  const max = family === "large" ? 4 : 2;
-  if (!live.length) label(w, "目前沒有執行中或等你回應的 session", family === "large" ? 13 : 11, C.dim);
-  live.slice(0, max).forEach(x => { sessionCard(w, x, cw, family === "large"); w.addSpacer(family === "large" ? 8 : 4); });
-  if (live.length > max) label(w, "還有 " + (live.length - max) + " 個", family === "large" ? 11 : 9, C.dim);
-  w.addSpacer();
-  if (family === "large") {
-    heartbeatLine(w, d, 12, !heartbeat(d).ok);  // problems: the first one only, so the line fits
-    w.addSpacer(6);
-    limitsLine(w, d, 12);
-  } else {
-    const f = w.addStack();
-    f.centerAlignContent();
-    heartbeatLine(f, d, 9, true);
-    f.addSpacer();
-    const five = mainLimits(d)[0];
-    if (five) label(f, five.label + " " + limitPct(five) + "%・" + resetText(five, true), 9, C.dim);
-  }
-}
-
-// ---- 寵物頁：小克 ----
-function petMood(d) {
-  const c = counts(d);
-  const mins = (Date.now() - new Date(d.generated).getTime()) / 60000;
-  const h = new Date().getHours();
-  if (mins > 90) return { mood: "sleepy", text: "Mac 好像睡著了，我也有點睏……" };
-  if (c.waiting) return { mood: "call", text: "主人～有 " + c.waiting + " 個 session 在等你回應！" };
-  if (c.running) return { mood: "work", text: c.running + " 個 session 努力中，我在旁邊加油" };
-  if (c.unread) return { mood: "happy", text: "有 " + c.unread + " 個新回覆，快來看看～" };
-  if (h < 6) return { mood: "sleep", text: "大家都休息了……Zzz" };
-  return { mood: "chill", text: "今天也一起加油吧！" };
-}
-function statBar(parent, name, pct, color, note, width) {
-  const r = parent.addStack();
-  r.centerAlignContent();
-  const n = r.addStack();
-  n.size = new Size(S(28, 32), 0);
-  label(n, name, S(9, 11), C.dim, "bold");
-  addImg(r, progress(width, pct, color, S(6, 7)), width, S(6, 7));
-  r.addSpacer(5);
-  if (note && note.tick) {  // live countdown until the 5-hour window refills
-    liveDate(r, new Date(note.tick), "timer", S(9, 10), C.dim, S(9, 10) * 3.6);
-    label(r, " 後回滿", S(9, 10), C.dim);
-  } else label(r, note, S(9, 10), C.dim);
-}
-function petPage(w, d, family) {
-  w.url = "claude://";  // tap: open the Claude app, where Remote Control sessions are
-  if (!("live" in d) || !("remote_sessions" in d)) return oldData(w, "小克", d, "小克還在睡");
-  const m = petMood(d);
-  const hb = heartbeat(d);
-  const remoteOn = d.remote_sessions > 0 && (!hb.known || hb.ok);
-  const L = d.last30;
-  const avg = L.actual / Math.max(1, d.active_days || 1);
-  const full = Math.min(100, Math.round(d.today.actual / Math.max(1, avg) * 100));
-  const lv = Math.floor(Math.sqrt(L.replies / 10));
-  const five = (d.limits || []).find(x => x.label === "5 小時");
-  const hp = five ? 100 - limitPct(five) : null;
-
-  if (family === "small") {
-    const top = w.addStack();
-    top.addSpacer();
-    addImg(top, drawPet(m.mood, remoteOn, 84), 84, 84);
-    top.addSpacer();
-    w.addSpacer(2);
-    const t = label(w, m.text, 10, C.text, "bold");
-    t.lineLimit = 2;
-    t.centerAlignText();
-    w.addSpacer();
-    if (hp !== null) {
-      const r = w.addStack();
-      r.addSpacer();
-      label(r, "體力 " + hp + "%・Lv." + lv, 9, C.dim);
-      r.addSpacer();
-    }
-    return;
-  }
-  const cw = contentWidth(family);
-  const big = family === "large" ? 112 : 96;
-  const row = w.addStack();
-  row.centerAlignContent();
-  addImg(row, drawPet(m.mood, remoteOn, big), big, big);
-  row.addSpacer(10);
-  const col = row.addStack();
-  col.layoutVertically();
-  const nameRow = col.addStack();
-  nameRow.centerAlignContent();
-  label(nameRow, "小克", S(15, 18), C.actual, "bold");
-  nameRow.addSpacer(6);
-  label(nameRow, "Lv." + lv, S(11, 13), C.dim, "bold");
-  col.addSpacer(S(4, 6));
-  const colW = cw - big - 14;  // 4 pt to spare so iOS never has to shrink this column
-  const bubble = card(col, colW, S([5, 8, 5, 8], [7, 10, 7, 10]));
-  const t = label(bubble, m.text, S(11, 13), C.text, "bold");
-  t.lineLimit = 2;
-  col.addSpacer(S(6, 10));
-  const bw = colW - S(28, 32) - S(92, 100);
-  if (hp !== null) statBar(col, "體力", hp, limitColor(100 - hp), five.source === "desktop" ? "舊紀錄" : hp >= 100 ? "滿滿的" : canTick(five) ? { tick: five.resets } : resetText(five, true).replace("重置", "回滿"), bw);
-  col.addSpacer(S(3, 6));
-  statBar(col, "飽足", full, C.actual, "吃了 " + fmt(d.today.actual), bw);
-  col.addSpacer(S(3, 6));
-  const ant = col.addStack();
-  ant.centerAlignContent();
-  const an = ant.addStack();
-  an.size = new Size(S(28, 32), 0);
-  label(an, "天線", S(9, 11), C.dim, "bold");
-  label(ant, remoteOn ? d.remote_sessions + " 個 session 可遙控" : hb.known && !hb.ok ? hb.short : "沒有開 Remote Control", S(9, 10),
-    remoteOn ? C.good : hb.known && !hb.ok ? C.bad : C.dim, "bold");
-
-  if (family === "large") {
-    w.addSpacer(16);
-    // Sessions waiting on you first, then the running ones; at most three rows.
-    const order = { question: 0, approval: 0, decide: 0, unread: 1, running: 2 };
-    const rows = (d.live || []).slice().sort((a, b) => order[a.state] - order[b.state]).slice(0, 3);
-    if (rows.length) {
-      label(w, "小克幫你看著", 12, C.dim, "bold");
-      w.addSpacer(6);
-      rows.forEach((x, i) => { if (i) w.addSpacer(8); sessionCard(w, x, cw, false); });
-    } else label(w, "沒有在跑或等你的 session，小克在發呆。", 13, C.dim);
-    w.addSpacer();
-    const f = w.addStack();
-    f.centerAlignContent();
-    heartbeatLine(f, d, 11, true);
-    f.addSpacer();
-    ageLabel(f, d, 11);
-  }
-}
-
 // At the current pace, how full the window will be when it resets (null when too early to tell).
 function pace(x, windowHours) {
-  if (!x.resets || x.source === "desktop") return null;
+  if (!x.resets) return null;
   const left = (new Date(x.resets) - Date.now()) / 3600000, used = windowHours - left;
   if (left <= 0 || used < 0.25) return null;
   return Math.min(999, Math.round(limitPct(x) / used * windowHours));
 }
 
 function limitsPage(w, d, family) {
-  w.url = "claude://";
   if (!("limits" in d)) return oldData(w, "Claude 額度", d);
   const list = d.limits || [];
   if (!list.length) return oldData(w, "Claude 額度", d, "這次沒讀到額度");
@@ -1008,8 +660,8 @@ function limitsPage(w, d, family) {
       lr.centerAlignContent();
       if (!BIG) label(lr, "還有 ", S(10, 12), limitColor(p), "bold");
       liveDate(lr, new Date(x.resets), "timer", S(10, 13), limitColor(p), S(10, 13) * 3.8, "bold");
-    } else label(t, x.source === "desktop" ? "舊紀錄" : BIG || !rs.endsWith("後重置") ? left : "還有 " + left, S(10, 12), limitColor(p), "bold");
-    if (x.resets && x.source !== "desktop") {
+    } else label(t, BIG || !rs.endsWith("後重置") ? left : "還有 " + left, S(10, 12), limitColor(p), "bold");
+    if (x.resets) {
       const df = new DateFormatter();
       df.dateFormat = new Date(x.resets) - Date.now() < 86400000 ? "HH:mm" : "M/d HH:mm";
       label(t, df.string(new Date(x.resets)) + " 重置", S(9, 11), C.dim);
@@ -1018,7 +670,6 @@ function limitsPage(w, d, family) {
   const extra = list.filter(x => x.label.startsWith("每週 "));
   w.addSpacer(family === "large" ? 18 : 6);
   if (family === "medium") {
-    heartbeatLine(w, d, 9, false);
     w.addSpacer();
     return;
   }
@@ -1032,8 +683,6 @@ function limitsPage(w, d, family) {
   }
   extra.forEach(x => { limitRow(w, x, cw); });
   w.addSpacer();
-  if (list[0].source === "desktop") label(w, "Claude Code 沒回應，暫時用 Desktop 最後一筆紀錄", 11, C.warn);
-  else heartbeatLine(w, d, 11, true);
 }
 
 // ---- 各家：every plan's limits at a glance ----
@@ -1047,7 +696,6 @@ const WINDOWS = ["5 小時", "每週"];
 function windows(pool) { return WINDOWS.map(c => pool.limits.find(x => x.label === c)); }
 // 「04:12 重置」 under a day away, so it is still right when iOS redraws late; 「週一重置」 beyond; 「未使用」 for an idle pool.
 function poolReset(x) {
-  if (x.source === "desktop") return "舊紀錄";
   if (!x.resets && !x.percent) return "未使用";
   if (!canTick(x)) return resetText(x, true);
   const df = new DateFormatter();
@@ -1445,14 +1093,11 @@ function lockPage(w, d, family) {
   w.setPadding(0, 0, 0, 0);  // iOS draws no widget background on the lock screen
   const white = Color.white(), soft = new Color("#ffffff", 0.75);
   const five = mainLimits(d)[0], week = mainLimits(d)[1];
-  const c = counts(d);
   const p5 = five ? limitPct(five) : null;
   if (family === "accessoryInline") {
     const parts = [];
     if (five) parts.push("5h " + p5 + "%");
     if (week) parts.push("週 " + limitPct(week) + "%");
-    if (c.waiting) parts.push("等你 " + c.waiting);
-    else if (c.running) parts.push("跑 " + c.running);
     label(w, "✻ " + (parts.length ? parts.join("・") : fmt(d.today.actual) + " token"), 12, white);
     return;
   }
@@ -1460,7 +1105,7 @@ function lockPage(w, d, family) {
     w.addAccessoryWidgetBackground = true;
     const r = w.addStack();
     r.addSpacer();
-    addImg(r, monoRing(56, p5 || 0, p5 === null ? "—" : p5 + "%", c.waiting ? "等你 " + c.waiting : "5 小時"), 56, 56);
+    addImg(r, monoRing(56, p5 || 0, p5 === null ? "—" : p5 + "%", "5 小時"), 56, 56);
     r.addSpacer();
     return;
   }
@@ -1469,8 +1114,6 @@ function lockPage(w, d, family) {
   h.centerAlignContent();
   label(h, "✻ Claude", 12, white, "bold");
   h.addSpacer();
-  if (c.waiting) label(h, "等你 " + c.waiting, 11, white, "bold");
-  else if (c.running) label(h, "執行中 " + c.running, 11, soft);
   w.addSpacer(2);
   if (five) {
     const r = w.addStack();
@@ -1498,7 +1141,7 @@ function lockPage(w, d, family) {
   label(w, (week ? "每週 " + limitPct(week) + "%・" : "") + "今天 " + fmt(d.today.actual), 11, soft);
 }
 
-// A sentence for Siri / Shortcuts: limits with time left, then who is waiting.
+// A sentence for Siri / Shortcuts: limits with time left, then today's token use.
 function spokenSummary(d) {
   if (!d) return "現在讀不到 Claude 的用量資料。";
   const parts = [];
@@ -1510,10 +1153,6 @@ function spokenSummary(d) {
     }
     parts.push(s);
   });
-  const c = counts(d);
-  if (c.waiting) parts.push("有 " + c.waiting + " 個 session 在等你回應");
-  if (c.running) parts.push(c.running + " 個 session 在執行");
-  if (!c.waiting && !c.running) parts.push("目前沒有 session 在跑");
   parts.push("今天用了 " + fmt(d.today.actual) + " token");
   return "Claude 狀態：" + parts.join("；") + "。";
 }
@@ -1697,13 +1336,12 @@ async function notify(id, title, body, opts) {
   n.threadIdentifier = "claude-usage";
   n.sound = (opts && opts.sound) || "default";
   if (opts && opts.at) n.setTriggerDate(opts.at);
-  if (opts && opts.url) { n.openURL = opts.url; n.addAction("打開 session", opts.url); }
   await n.schedule();
 }
 async function sideEffects(d) {
   if (!d) return;
   const now = Date.now();
-  const main = mainLimits(d).filter(x => x.source !== "desktop");
+  const main = mainLimits(d);
   // 1. Reset reminders are scheduled ahead for the exact reset time (same identifier = rescheduled, not duplicated).
   for (const x of main) {
     const id = "claude-reset-" + (x.label === "5 小時" ? "5h" : "week");
@@ -1721,21 +1359,7 @@ async function sideEffects(d) {
       MEMO.highFor = five.resets;
     } catch (e) { console.log("高用量通知失敗：" + e); }
   }
-  // 3. A session waiting on you: once per session and turn.
-  if (SETTINGS.notifyWaiting) {
-    const seen = new Set(MEMO.waited || []);
-    for (const x of (d.live || []).filter(x => ["question", "approval", "decide"].includes(x.state))) {
-      const key = x.title + "|" + x.at;
-      if (seen.has(key)) continue;
-      try {
-        const url = x.bridge && /^session_[A-Za-z0-9]+$/.test(x.bridge) ? "https://claude.ai/code/" + x.bridge : "claude://";
-        await notify("claude-wait-" + key, "「" + x.title + "」" + STATE[x.state][0], x.ask || "點一下打開 Claude 回應。", { url });
-        seen.add(key);
-      } catch (e) { console.log("等待通知失敗：" + e); }
-    }
-    MEMO.waited = [...seen].slice(-50);
-  }
-  // 8. Reminders and calendar (asks for permission the first time; turn on in the settings page).
+  // 3. Reminders and calendar (asks for permission the first time; turn on in the settings page).
   const week = main.find(x => x.label === "每週");
   if (SETTINGS.weeklyReminder && week && limitPct(week) >= SETTINGS.highAt && MEMO.reminderFor !== week.resets) {
     try {
@@ -1848,7 +1472,6 @@ async function settingsPage(data) {
     toggle("notifyHigh", "5 小時額度用到 " + SETTINGS.highAt + "% 時通知", "每個 5 小時區段最多一次");
     action("　門檻：" + SETTINGS.highAt + "%（點一下切換 70／80／90）", null, () => {
       SETTINGS.highAt = SETTINGS.highAt >= 90 ? 70 : SETTINGS.highAt + 10; save(); });
-    toggle("notifyWaiting", "有 session 等你回應時通知", "小工具刷新時才會發現，可能晚幾分鐘");
     // iOS usually shows no banner for an app that is open in front, so the test fires 5 s later:
     // schedule it, then go to the Home Screen or lock the phone.
     action("送一則測試通知（5 秒後）", "按下後回到主畫面或鎖定螢幕", async () => {
@@ -1889,7 +1512,7 @@ async function settingsPage(data) {
 }
 
 // ---------- 主程式 ----------
-const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["狀態", statusPage], ["寵物", petPage], ["額度", limitsPage], ["各家", othersPage], ["Codex", codexPage], ["Antigravity", antigravityPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
+const PAGES = [["用量", usagePage], ["趣味", funPage], ["更多", morePage], ["額度", limitsPage], ["各家", othersPage], ["Codex", codexPage], ["Antigravity", antigravityPage], ["日曆", calendarPage], ["洞察", insightPage], ["速度", speedPage], ["費用", costPage]];
 // Page copies made by the Mac are named "Claude Token 用量・<頁名>", so they pick their page from their own name
 // and the Parameter field can stay empty. A typed Parameter still wins.
 const MAIN_SCRIPT = "Claude Token 用量";
@@ -1909,8 +1532,6 @@ function pickPage(param) {
   if (p.includes("codex")) return codexPage;
   if (["各家", "chatgpt", "gemini"].some(k => p.includes(k))) return othersPage;
   if (p.includes("額度") || p.includes("limit")) return limitsPage;
-  if (p.includes("寵物") || p.includes("小克") || p.includes("pet")) return petPage;
-  if (p.includes("狀態") || p.includes("status")) return statusPage;
   if (p.includes("更多") || p.includes("more")) return morePage;
   if (p.includes("趣") || p.includes("fun")) return funPage;
   return usagePage;

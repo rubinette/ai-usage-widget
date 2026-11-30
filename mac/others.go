@@ -15,6 +15,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,9 +31,6 @@ type otherPlan struct {
 	Limits []limit `json:"limits"` // "5 小時" first, then "每週"; empty when the CLI was found but failed
 }
 
-// The ChatGPT desktop app bundles a native Codex CLI, which runs without anything on PATH.
-const chatGPTCodex = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
-
 const cliTimeout = 30 * time.Second
 
 // otherPlans reads ChatGPT's limits and the Codex account's daily usage through Codex, and Antigravity's limits
@@ -44,8 +42,8 @@ func otherPlans(e env) ([]otherPlan, *codexUsage) {
 	failed := func(what, cli string, err error) {
 		fmt.Fprintf(os.Stderr, "other_plans: %s (%s): %v\n", what, cli, err)
 	}
-	if codex := findCLI(e.home, "codex", chatGPTCodex); codex != "" {
-		limitsReply, usageReply, noReply := codexSession(codex)
+	if codex := findCLI(e.home, "codex"); codex != "" {
+		limitsReply, usageReply, noReply := codexSession(codex, e.home)
 		chatGPT, err := otherPlan{}, noReply
 		if limitsReply != nil {
 			chatGPT, err = parseCodexLimits(limitsReply, e.now)
@@ -64,7 +62,7 @@ func otherPlans(e env) ([]otherPlan, *codexUsage) {
 		}
 	}
 	if agy := findCLI(e.home, "agy"); agy != "" {
-		got, err := agyLimits(agy, e.now)
+		got, err := agyLimits(agy, e.home, e.now)
 		if err != nil {
 			failed("Antigravity", agy, err)
 			got = []otherPlan{{Name: "Antigravity", Limits: []limit{}}}
@@ -75,17 +73,22 @@ func otherPlans(e env) ([]otherPlan, *codexUsage) {
 }
 
 // cliCommand prepares a run of another tool's CLI: in a new empty working directory (agy treats its working directory
-// as a workspace), which the caller removes, with Homebrew's prefixes on PATH for a CLI that is a node script, and in
+// as a workspace), which the caller removes, with cliDirs on PATH for a CLI that is a node script, and in
 // a process group of its own, so that stopping it also stops what it started (npm's codex runs the real one as a
 // child).
-func cliCommand(ctx context.Context, cli string, args ...string) (*exec.Cmd, error) {
+func cliCommand(ctx context.Context, home, cli string, args ...string) (*exec.Cmd, error) {
 	dir, err := os.MkdirTemp("", "claude-usage-widget-")
 	if err != nil {
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, cli, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "PATH=/opt/homebrew/bin:/usr/local/bin:"+os.Getenv("PATH"))
+	dirs := append([]string{filepath.Dir(cli)}, cliDirs(home)...)
+	if p := os.Getenv("PATH"); p != "" {
+		dirs = append(dirs, p)
+	}
+	dirs = slices.DeleteFunc(dirs, func(s string) bool { return s == "" })
+	cmd.Env = append(os.Environ(), "PATH="+strings.Join(dirs, string(os.PathListSeparator)))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	return cmd, nil
@@ -102,10 +105,10 @@ const codexRequests = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"
 // codexSession sends codexRequests to `codex app-server` and returns its replies to the rate limits and the usage
 // requests. The server answers in about a second, but only while its input is open (it exits at end of input without
 // answering), so it is stopped once both replies came. A reply that did not come is nil, and err says why.
-func codexSession(codex string) (limits, usage []byte, err error) {
+func codexSession(codex, home string) (limits, usage []byte, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cliTimeout)
 	defer cancel()
-	cmd, err := cliCommand(ctx, codex, "app-server")
+	cmd, err := cliCommand(ctx, home, codex, "app-server")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -280,10 +283,10 @@ func parseCodexUsage(line []byte, now time.Time) (*codexUsage, error) {
 
 // agyLimits runs Antigravity's /usage command, which exits by itself in about 2.5 seconds and does not start a
 // conversation. --log-file /dev/null stops it adding a log file to ~/.gemini/antigravity-cli/log every run.
-func agyLimits(agy string, now time.Time) ([]otherPlan, error) {
+func agyLimits(agy, home string, now time.Time) ([]otherPlan, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cliTimeout)
 	defer cancel()
-	cmd, err := cliCommand(ctx, agy, "-p", "/usage", "--log-file", "/dev/null")
+	cmd, err := cliCommand(ctx, home, agy, "-p", "/usage", "--log-file", "/dev/null")
 	if err != nil {
 		return nil, err
 	}

@@ -156,7 +156,7 @@ window.FileManager = { iCloud: () => ({ documentsDirectory: () => "/d", joinPath
 window.Device = { screenSize: () => new Size(...SCREEN.split("x").map(Number)), isPad: () => false, isPhone: () => true };
 window.Script = { name: () => "Claude Token 用量", setWidget(w) { window.__w = w; }, complete() {} };
 const blob = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
-const pages = (new URLSearchParams(location.search).get("pages") || ",趣味,更多,狀態,寵物,額度").split(",");
+const pages = (new URLSearchParams(location.search).get("pages") || ",趣味,更多,額度").split(",");
 // ?only=small|medium|large&shot=1: one widget, no caption (for README images).
 const Q = new URLSearchParams(location.search);
 const fams = Q.get("only") ? [Q.get("only")] : Q.get("lock") ? ["accessoryCircular", "accessoryRectangular", "accessoryInline"]

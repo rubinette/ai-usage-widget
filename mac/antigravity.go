@@ -1,10 +1,10 @@
 package main
 
-// Antigravity local token usage from ~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/<id>/.system_generated/logs/transcript.jsonl.
+// Antigravity local token usage from ~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl.
 //
-// antigravity-daily.csv shares the ledger format with usage-daily.csv (one row per local day, model, and app: CLI,
-// App, or IDE) so counts survive conversation cleanup. There is no server-side Antigravity usage API, and legacy
-// transcripts without token fields contribute nothing.
+// antigravity-daily.csv shares the ledger format with usage-daily.csv (one row per local day, model, and app)
+// so counts survive conversation cleanup. There is no server-side Antigravity usage API, and legacy transcripts
+// without token fields contribute nothing.
 
 import (
 	"bufio"
@@ -20,13 +20,9 @@ import (
 	"time"
 )
 
-var agyDirs = []struct{ app, rel string }{
-	{"CLI", ".gemini/antigravity-cli/brain"},
-	{"App", ".gemini/antigravity/brain"},
-	{"IDE", ".gemini/antigravity-ide/brain"},
-}
+const agyBrainRel = ".gemini/antigravity-cli/brain"
 
-// antigravityUsage is Antigravity's local token usage across CLI, App, and IDE transcripts, grouped by local day.
+// antigravityUsage is Antigravity CLI's local token usage, grouped by local day.
 // Daily has calendarDays [date, totalTokens] pairs ending today, or [] when Antigravity is present with no token rows.
 type antigravityUsage struct {
 	Daily      [][2]any `json:"daily"`
@@ -57,10 +53,11 @@ type agyReplyKey struct {
 	in, out, cache   int64
 }
 
-// exportAntigravity scans local Antigravity transcripts and merges them with antigravity-daily.csv.
-// It returns nil when neither the agy CLI, any Antigravity brain directory, nor the ledger exists.
+// exportAntigravity scans local Antigravity CLI transcripts and merges them with antigravity-daily.csv.
+// It returns nil when neither the agy CLI, the CLI brain directory, nor the ledger exists.
 func exportAntigravity(e env) (*antigravityUsage, error) {
 	ledger := filepath.Join(e.state, "antigravity-daily.csv")
+	root := filepath.Join(e.home, agyBrainRel)
 	present := findCLI(e.home, "agy") != ""
 	if !present {
 		if info, err := os.Stat(ledger); err == nil && !info.IsDir() {
@@ -68,11 +65,8 @@ func exportAntigravity(e env) (*antigravityUsage, error) {
 		}
 	}
 	if !present {
-		for _, d := range agyDirs {
-			if info, err := os.Stat(filepath.Join(e.home, d.rel)); err == nil && info.IsDir() {
-				present = true
-				break
-			}
+		if info, err := os.Stat(root); err == nil && info.IsDir() {
+			present = true
 		}
 	}
 	if !present {
@@ -85,20 +79,17 @@ func exportAntigravity(e env) (*antigravityUsage, error) {
 	var rows ordered[rowKey, counts]
 	seen := map[agyReplyKey]bool{}
 
-	for _, d := range agyDirs {
-		root := filepath.Join(e.home, d.rel)
-		for _, cid := range entries(root) {
-			if !isDir(root, cid) {
-				continue
-			}
-			p := filepath.Join(root, cid.Name(), ".system_generated", "logs", "transcript.jsonl")
-			info, err := os.Stat(p)
-			if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(since) {
-				continue
-			}
-			if err := scanAgyTranscript(p, d.app, since, seen, &rows); err != nil {
-				return nil, err
-			}
+	for _, cid := range entries(root) {
+		if !isDir(root, cid) {
+			continue
+		}
+		p := filepath.Join(root, cid.Name(), ".system_generated", "logs", "transcript.jsonl")
+		info, err := os.Stat(p)
+		if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(since) {
+			continue
+		}
+		if err := scanAgyTranscript(p, since, seen, &rows); err != nil {
+			return nil, err
 		}
 	}
 
@@ -113,7 +104,7 @@ func exportAntigravity(e env) (*antigravityUsage, error) {
 	return summarizeAntigravity(e.now, &rows), nil
 }
 
-func scanAgyTranscript(path, app string, since time.Time, seen map[agyReplyKey]bool, rows *ordered[rowKey, counts]) error {
+func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, rows *ordered[rowKey, counts]) error {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -138,7 +129,7 @@ func scanAgyTranscript(path, app string, since time.Time, seen map[agyReplyKey]b
 						key := agyReplyKey{rec.StepIndex, rec.CreatedAt, model, in, out, cr}
 						if !seen[key] {
 							seen[key] = true
-							row := rows.at(rowKey{t.Format(dateLayout), model, app})
+							row := rows.at(rowKey{t.Format(dateLayout), model, "CLI"})
 							row[0] += in
 							row[1] += out
 							row[3] += cr

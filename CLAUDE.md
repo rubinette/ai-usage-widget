@@ -31,26 +31,18 @@ git clone https://github.com/zeuikli/claude-usage-widget ~/claude-usage-widget &
 bash doctor.sh --pre
 ```
 
-- `[!!] 沒有 Claude Code 使用紀錄`：請使用者先用過 Claude Code 再來。
+- `[!!] 沒有 Claude Code 使用紀錄`：請使用者先用過 `claude` CLI 再來。
 - `[!!] iCloud 雲碟沒開`／`還沒有 Scriptable 的 iCloud 資料夾`：這兩項需要使用者動手（見「iPhone 步驟」第 1 步）。
   **Scriptable 資料夾不必等**：可以先安裝，資料夾出現後背景匯出會在 5 分鐘內自動放好小工具腳本。
 - `[--]` 項目只影響部分頁面，告知即可。
 
-### 2. 問使用者兩個選項（用選項題，一次問完）
-
-- **插電時讓 Mac 保持清醒**（預設：要）。好處：Remote Control 不會因 Mac 睡著而斷線、資料持續更新；代價：插電時系統不睡（螢幕照常關）。不要就加 `--no-keepawake`。
-- **心跳**（預設：要）。每分鐘檢查 Claude Desktop、Remote Control 與網路，Claude Desktop 被關掉會在背景重新打開。不要就加 `--no-heartbeat`。
-  沒裝 Claude Desktop 的使用者建議不要。
-- 只用終端機 CLI、不用 Claude Desktop 的使用者，建議三個都加：`--no-heartbeat --no-keepawake --no-desktop-pages`
-  （最後一個不放「狀態」「寵物」兩頁，它們的資料來自 Desktop）。
-
-### 3. 安裝
+### 2. 安裝
 
 ```bash
-bash install.sh [--no-keepawake] [--no-heartbeat]
+bash install.sh
 ```
 
-### 4. 驗證
+### 3. 驗證
 
 ```bash
 bash doctor.sh --wait
@@ -68,16 +60,16 @@ bash doctor.sh --wait
 launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 ```
 
-### 5. 帶使用者做 iPhone 步驟
+### 4. 帶使用者做 iPhone 步驟
 
 把下面這段（必要時依 doctor 結果調整）交給使用者：
 
 1. iPhone 從 App Store 安裝 **Scriptable**（免費），打開一次；設定 → Apple 帳號 → iCloud → iCloud 雲碟要開著。
 2. 在 Scriptable 腳本清單等「**Claude Token 用量**」出現（iCloud 同步可能 1–5 分鐘），點一下執行，選一頁預覽。
 3. 長按主畫面空白處 → 左上「＋」→ 搜尋 **Scriptable** → 選尺寸（建議「大」）→ 加入小工具。
-4. 長按新的小工具 →「編輯小工具」→ Script 從清單選頁面：「Claude Token 用量」＝用量頁，「Claude Token 用量・趣味／更多／狀態／寵物／額度／各家／Codex／Antigravity／日曆／洞察／速度／費用」＝各頁
-   （Mac 的背景匯出自動放好這 12 份頁面腳本）。不需要填 Parameter。「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的額度，
-   這台 Mac 有登入過的 Codex 或 `agy` 才有後兩家；「Antigravity」頁讀這台 Mac 的 Antigravity 本機對話紀錄。
+4. 長按新的小工具 →「編輯小工具」→ Script 從清單選頁面：「Claude Token 用量」＝用量頁，「Claude Token 用量・趣味／更多／額度／各家／Codex／Antigravity／日曆／洞察／速度／費用」＝各頁
+   （Mac 的背景匯出自動放好這 10 份頁面腳本）。不需要填 Parameter。「各家」並排顯示 Claude、ChatGPT（Codex）與 Antigravity 的額度，
+   這台 Mac 有登入過的 `codex` 或 `agy` 才有後兩家；「Antigravity」頁讀這台 Mac 的 `agy` CLI 本機對話紀錄。
 5. 想看多頁：加多個小工具疊成「智慧型堆疊」，上下滑切換。
 6. 選用：鎖定畫面小工具（長按鎖定畫面 → 自訂 → 加 Scriptable 小工具）、Siri 語音摘要（見 README「Siri 語音摘要」）。
 
@@ -89,7 +81,7 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
   要重跑匯出用上面的 `launchctl kickstart`；要手動測試加 `USAGE_WIDGET_DIR=/tmp/某資料夾` 寫到別處。
 - 不讀取、不印出任何登入憑證或 token；額度只透過各家自己的 CLI 取得：`claude -p /usage --no-session-persistence`、
   `codex app-server` 的 `account/rateLimits/read`、`agy -p /usage`。
-- 只動這個工具自己的檔案：`~/.claude/token-usage/`、`~/Library/LaunchAgents/claude-usage-widget.*.plist`、
+- 只動這個工具自己的檔案：`~/.claude/token-usage/`、`~/Library/LaunchAgents/claude-usage-widget.export.plist`、
   Scriptable 資料夾裡的 `Claude Token 用量.js` 與 `claude-usage.json`。不要改使用者其他的 LaunchAgent 或系統設定。
 - 不要替使用者在 App Store 下載、登入或購買任何東西；iPhone 上的步驟由使用者自己做。
 
@@ -102,14 +94,13 @@ launchctl kickstart -k gui/$(id -u)/claude-usage-widget.export
 | 小工具右上角時間變橘色 | 超過 90 分鐘沒更新：Mac 睡著、關機，或 iCloud 延遲 |
 | 額度頁「這次沒讀到額度」 | 沒有登入訂閱方案的 `claude` CLI；請使用者在終端機執行 `claude` 登入一次 |
 | 小工具左右兩邊被邊框切掉 | 機型不在 `ios/Claude Token 用量.js` 的 `WIDGET_WIDTHS`：請使用者在小工具的 Parameter 填「尺規」並截圖（摺疊機摺起來、打開各一張）。小工具寬度＝截圖上的像素寬 ÷ 螢幕倍率；尺上方那行是程式看到的螢幕尺寸，用它當表的鍵 |
-| 「狀態」「寵物」頁是空的 | 只用終端機 CLI、沒用 Claude Desktop 時正常 |
 | 通知沒跳出來 | Scriptable 開在前景時 iOS 不跳橫幅（測試通知已改成 5 秒後送出）；開著專注模式時通知會收進「專注模式期間」，請使用者把 Scriptable 加進該專注模式允許的 App。設定頁「查看已排定與已送出的通知」可確認有沒有排上 |
 | 背景匯出上次失敗，`export.log` 寫「卡住超過 2 分鐘」 | macOS 在等使用者允許 `claude-usage-widget` 取用 iCloud 雲碟的檔案：請使用者找螢幕上的授權視窗按「允許」，再用上面的 `launchctl kickstart` 重跑 |
-| 「各家」頁的 ChatGPT 或 Antigravity 寫「這次沒讀到額度」 | 這台 Mac 找到了 Codex 或 `agy`，但查詢失敗，原因在 `export.log`。通常是沒登入：請使用者在終端機執行 `codex` 或 `agy` 登入一次 |
-| 「各家」頁只有 Claude | 這台 Mac 沒有 Codex（ChatGPT App 內建或 `codex` CLI）也沒有 `agy`，正常 |
-| 「Codex」頁說沒找到 Codex 或讀不到 | 同上；有 Codex 的話看 `export.log`，太舊的 Codex 不認得 `account/usage/read`，請使用者更新 Codex |
+| 「各家」頁的 ChatGPT 或 Antigravity 寫「這次沒讀到額度」 | 這台 Mac 找到了 `codex` 或 `agy`，但查詢失敗，原因在 `export.log`。通常是沒登入：請使用者在終端機執行 `codex` 或 `agy` 登入一次 |
+| 「各家」頁只有 Claude | 這台 Mac 沒有 `codex` CLI 也沒有 `agy` CLI，正常 |
+| 「Codex」頁說沒找到 Codex 或讀不到 | 同上；有 `codex` CLI 的話看 `export.log`，太舊的 `codex` 不認得 `account/usage/read`，請使用者更新 `codex` |
 | 「Codex」頁的數字比預期少、沒有今天 | 正常：OpenAI 的每日統計晚一到兩天，日期以 UTC 劃分 |
-| 「Antigravity」頁寫「沒找到 Antigravity」或「還沒有用量」 | 還沒裝 `agy`／Antigravity，或本機只有舊版未記錄 token 的對話；只計這台 Mac 的本機紀錄，不含遠端代理 |
+| 「Antigravity」頁寫「沒找到 Antigravity」或「還沒有用量」 | 還沒裝 `agy` CLI，或本機只有舊版未記錄 token 的對話；只計這台 Mac 的 `agy` CLI 本機紀錄，不含遠端代理 |
 | 要移除 | `bash uninstall.sh`，再請使用者在 iPhone 刪掉小工具與腳本 |
 
 # 開發（維護者）
@@ -120,18 +111,16 @@ iPhone 端是單一 Scriptable 腳本。驗證靠 `go test`、預覽器與 `doct
 ## 架構
 
 ```
-claude-usage-widget heartbeat（launchd 每分鐘）→ heartbeat.json ─┐
-claude-usage-widget export（launchd 每 5 分鐘）───────────────────┴→ iCloud Scriptable/claude-usage.json → ios/Claude Token 用量.js（iPhone）
+claude-usage-widget export（launchd 每 5 分鐘）→ iCloud Scriptable/claude-usage.json → ios/Claude Token 用量.js（iPhone）
 ```
 
-- **`claude-usage.json` 是兩端唯一的介面。** 欄位是 `mac/export.go` 的 `summary` 型別（`summarize` 組出來），小工具各頁直接讀。
+- **`claude-usage.json` 是兩端唯一的介面。** 欄位是 `mac/summary.go` 的 `summary` 型別（`summarize` 與 `export` 組出來），小工具各頁直接讀。
   加欄位要兩邊一起改，並補進 `tools/preview/sample.json`。手機上的腳本和 Mac 的匯出可能不是同一版，
   所以頁面讀新欄位時要能處理沒有該欄位的情況（例：`costPage` 沒有 `d.costs` 就改顯示 `oldData`）。
 - `export`（`export.go`）：掃 `~/.claude/projects/**/*.jsonl`（同一則回覆可能出現在多行，用 message id＋request id 去重），
   與 `usage-daily.csv` 帳本合併（每列取較大值，逐字稿被清掉後歷史仍在），再組 `summary`。
-  帳本、`api-prices.json`（`prices.go`：每天最多用 `curl` 抓一次官方定價頁，失敗退回內建 `builtinPrices`）、`heartbeat.json` 都放在**執行檔旁邊**。
+  帳本、`api-prices.json`（`prices.go`：每天最多用 `curl` 抓一次官方定價頁，失敗退回內建 `builtinPrices`）都放在**執行檔旁邊**。
   排行榜用 `ordered`（記得插入順序的 map）排序，同分時依第一次出現的順序；資料夾依名稱順序讀（舊的 Python 版跟著 APFS 的雜湊順序，同分時每台 Mac 結果不同）。這兩點決定同分時誰排前面，改了 golden test 會變。
-- `liveSessions()`（`sessions.go`，「狀態」「寵物」頁）讀 Claude Desktop 內部的 session 檔，App 改版就可能壞，所以讀不懂的紀錄一律略過，不能讓整次匯出失敗。
 - 逐字稿是外部格式：每行解碼到只含需要欄位的 struct，用 `decode()` 容忍個別欄位型別不符（保留其他欄位），不要改成嚴格解碼。
 - 額度都靠各家自己的 CLI，本程式不碰登入：Claude 是 `planLimits()`（`limits.go`），ChatGPT 與 Antigravity 是 `otherPlans()`（`others.go`，寫進 `others`，「各家」頁）。
   Claude 的額度留在 `limits`，不併進 `others`：舊版手機腳本把 `limits` 全當成 Claude 的，還會找「5 小時」這個標籤。
@@ -140,11 +129,11 @@ claude-usage-widget export（launchd 每 5 分鐘）─────────�
 - Codex 每天的 token 數（`codex` 欄位，「Codex」頁）來自同一次 `codex app-server` 的 `account/usage/read`，是 OpenAI 對整個帳號的統計。
   不讀本機的 `~/.codex/sessions`：結束的對話是 zstd 壓縮檔（Go 標準函式庫沒有解壓縮器），只有這台 Mac 的用量，
   而且 Codex Desktop 會把 Claude Code 的對話匯入成同樣格式的檔案，照算會重複。代價是統計晚一到兩天、日期以 UTC 劃分。
-- Antigravity 每天的 token 數（`antigravity` 欄位，「Antigravity」頁）來自本機 `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/*/.system_generated/logs/transcript.jsonl`
+- Antigravity 每天的 token 數（`antigravity` 欄位，「Antigravity」頁）來自本機 `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl`
   的 `PLANNER_RESPONSE`（`agy` 沒有伺服器端每日 token 統計介面；子代理各自成檔不重複、`/fork` 依 step/時間/模型/token 去重），並與執行檔旁的 `antigravity-daily.csv` 帳本合併保留歷史。
 - `install.sh` 把 `mac/claude-usage-widget` 和 `.js` **複製**到 `~/.claude/token-usage/`（先複製成新檔再改名、拿掉下載的隔離標記），
-  再裝三個 LaunchAgent（`export`、`heartbeat`、`keepawake`＝`caffeinate -s`）。改了 repo 裡的檔案，背景服務還是跑舊的，要重跑 `bash install.sh`。
-- 頁面：一份腳本畫十三頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
+  再裝 `export` LaunchAgent。改了 repo 裡的檔案，背景服務還是跑舊的，要重跑 `bash install.sh`。
+- 頁面：一份腳本畫十一頁。`PAGES` 與 `pickPage()` 決定頁面，小工具的 Parameter 優先，沒填就用腳本檔名「・」後的頁名（`pageFromName()`）。
   「Claude Token 用量・<頁名>.js」是每次匯出從主腳本複製的（`copyScripts`，內容不同才重寫），所以一鍵更新只改主腳本，其他頁等下一次匯出才跟上。
 - **新增一頁要改**：頁面函式、`PAGES`、`pickPage()`、`export.go` 的 `pages` 清單、腳本開頭註解、README 頁面表與模擬圖、本檔 iPhone 步驟第 4 步。
 - **預覽器 `tools/preview/index.html` 自己實作了一套假的 Scriptable API**（`ListWidget`、`DrawContext`、`FileManager`、`Device`、`Script`…）。
@@ -180,8 +169,8 @@ golden test 的 case 格式寫在 `mac/export_test.go` 的 `TestExport` 註解�
 測安裝腳本：`install.sh` 一定會寫 `$HOME/Library/LaunchAgents` 與 Scriptable 資料夾（`CLAUDE_USAGE_HOME` 只換掉 `~/.claude/token-usage`），
 所以要把 `HOME` 換成暫存資料夾：`HOME=$(mktemp -d) SKIP_LAUNCHCTL=1 bash install.sh`。
 
-環境變數：`USAGE_WIDGET_DIR`（輸出資料夾）、`USAGE_DAYS`（帳本回看天數，預設 90）、`USAGE_WIDGET_PRICE_FETCH=0`、`USAGE_WIDGET_PAGE_SCRIPTS=0`、`USAGE_WIDGET_SKIP_PAGES=狀態,寵物`（`--no-desktop-pages` 寫進 plist 的）；
-`doctor.sh` 可用 `DOCTOR_EXPORT_LABEL`／`DOCTOR_HEARTBEAT_LABEL` 換檢查的服務名稱。
+環境變數：`USAGE_WIDGET_DIR`（輸出資料夾）、`USAGE_DAYS`（帳本回看天數，預設 90）、`USAGE_WIDGET_PRICE_FETCH=0`、`USAGE_WIDGET_PAGE_SCRIPTS=0`、`USAGE_WIDGET_SKIP_PAGES`（以逗號分隔要略過的頁名）；
+`doctor.sh` 可用 `DOCTOR_EXPORT_LABEL` 換檢查的服務名稱。
 
 預覽器（不需要 iPhone；只要一個靜態網頁伺服器，有 `python3` 就用下面這行，任何靜態伺服器都可以）：
 
@@ -190,7 +179,7 @@ cp "ios/Claude Token 用量.js" tools/preview/w.js
 cd tools/preview && python3 -m http.server 8765   # 開 http://127.0.0.1:8765/?data=sample.json
 ```
 
-- 預設只畫前 6 頁（用量～額度）。其他頁加 `&pages=各家,日曆,洞察,速度,費用`，空字串代表用量頁。
+- 預設只畫前 4 頁（用量、趣味、更多、額度）。其他頁加 `&pages=各家,Codex,Antigravity,日曆,洞察,速度,費用`，空字串代表用量頁。
   `&only=small|medium|large`、`&lock=1`（鎖定畫面）、`&screen=393x852`、`&theme=`、`&shot=1`（只畫小工具、不加說明，README 的圖這樣截）。
 - 內容超出小工具寬或高時會加紅框，說明文字會出現「⚠ 寬了／超出 N px」，這就是要修的地方。畫完後 `document.title` 會變成 `done`。
 

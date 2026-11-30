@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -324,5 +325,38 @@ func TestCodexUsageEndsByUTC(t *testing.T) {
 	}
 	if got := u.Daily[len(u.Daily)-1][0]; got != "2026-11-27" {
 		t.Errorf("daily ends at %v, want 2026-11-27", got)
+	}
+}
+
+func TestFindCLIAndCLICommandFnmPATH(t *testing.T) {
+	home := t.TempDir()
+	fnmBin := filepath.Join(home, ".local/share/fnm/aliases/default/bin")
+	if err := os.MkdirAll(fnmBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sibling := filepath.Join(fnmBin, "fake-node")
+	if err := os.WriteFile(sibling, []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cli := filepath.Join(fnmBin, "codex")
+	if err := os.WriteFile(cli, []byte("#!/bin/sh\nexec fake-node\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("PATH", "/usr/bin:/bin")
+	if got := findCLI(home, "codex"); got != cli {
+		t.Fatalf("findCLI = %q, want %q", got, cli)
+	}
+	cmd, err := cliCommand(context.Background(), home, cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(cmd.Dir)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("cliCommand failed under bare PATH: %v", err)
+	}
+	if strings.TrimSpace(string(out)) != "ok" {
+		t.Fatalf("cliCommand output = %q, want ok", out)
 	}
 }

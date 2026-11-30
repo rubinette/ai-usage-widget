@@ -21,7 +21,6 @@ func check(path string, now time.Time) int {
 		Others      []otherPlan       `json:"others"`
 		Codex       *codexUsage       `json:"codex"`
 		Antigravity *antigravityUsage `json:"antigravity"`
-		Heartbeat   map[string]any    `json:"heartbeat"`
 	}
 	b, err := os.ReadFile(path)
 	if err == nil {
@@ -92,16 +91,6 @@ func check(path string, now time.Time) int {
 	default:
 		fmt.Printf("[OK] Antigravity 用量：近 30 天 %s token（實際 %s，今天 %s）\n",
 			largeCount(float64(a.Last30.Total)), largeCount(float64(a.Last30.Actual)), largeCount(float64(a.Today.Total)))
-	}
-	if hb := d.Heartbeat; len(hb) > 0 {
-		say := func(key, yes, no string) string {
-			if v, _ := hb[key].(bool); v {
-				return yes
-			}
-			return no
-		}
-		fmt.Printf("[OK] 心跳：Claude %s、Remote Control %s、網路 %s\n",
-			say("app_running", "開著", "沒開"), say("rc_serve", "服務中", "關著"), say("online", "正常", "不通"))
 	}
 	if age >= 12 {
 		return 1

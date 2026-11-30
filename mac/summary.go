@@ -2,7 +2,6 @@ package main
 
 import (
 	"cmp"
-	"encoding/json"
 	"maps"
 	"slices"
 	"strconv"
@@ -62,28 +61,24 @@ type summary struct {
 	ActiveDays      int                        `json:"active_days"`
 	Busiest         dayUse                     `json:"busiest"`
 	Hours           [24][2]int64               `json:"hours"`
-	Weekdays        [7]int64                   `json:"weekdays"`
-	Projects        [][3]any                   `json:"projects"`
-	Apps            map[string]int64           `json:"apps"`
-	LongestReply    [2]any                     `json:"longest_reply"`
-	CostUSD         float64                    `json:"cost_usd"`
-	CostNoCacheUSD  float64                    `json:"cost_nocache_usd"`
-	UnpricedModels  []string                   `json:"unpriced_models"`
-	Tools           [][2]any                   `json:"tools"`
-	ToolCalls       int64                      `json:"tool_calls"`
-	Sessions        int                        `json:"sessions"`
-	LongestSession  [3]any                     `json:"longest_session"`
-	SubagentReplies int64                      `json:"subagent_replies"`
-	ThinkingBlocks  int64                      `json:"thinking_blocks"`
-	TodaySpan       [2]*string                 `json:"today_span"`
-	Insights        map[string]any             `json:"insights"`
-	Live            []liveSession              `json:"live"`
-	RemoteSessions  int                        `json:"remote_sessions"`
-	Limits          []limit                    `json:"limits"`
-	Others          []otherPlan                `json:"others"`
-	Codex           *codexUsage                `json:"codex"`
-	Antigravity     *antigravityUsage          `json:"antigravity"`
-	Heartbeat       map[string]json.RawMessage `json:"heartbeat"`
+	Weekdays        [7]int64          `json:"weekdays"`
+	Projects        [][3]any          `json:"projects"`
+	LongestReply    [2]any            `json:"longest_reply"`
+	CostUSD         float64           `json:"cost_usd"`
+	CostNoCacheUSD  float64           `json:"cost_nocache_usd"`
+	UnpricedModels  []string          `json:"unpriced_models"`
+	Tools           [][2]any          `json:"tools"`
+	ToolCalls       int64             `json:"tool_calls"`
+	Sessions        int               `json:"sessions"`
+	LongestSession  [3]any            `json:"longest_session"`
+	SubagentReplies int64             `json:"subagent_replies"`
+	ThinkingBlocks  int64             `json:"thinking_blocks"`
+	TodaySpan       [2]*string        `json:"today_span"`
+	Insights        map[string]any    `json:"insights"`
+	Limits          []limit           `json:"limits"`
+	Others          []otherPlan       `json:"others"`
+	Codex           *codexUsage       `json:"codex"`
+	Antigravity     *antigravityUsage `json:"antigravity"`
 }
 
 // calendarDays is how many days the half-year heat maps show, ending with the newest day.
@@ -107,7 +102,7 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 	}
 	sum := summary{Generated: e.now.Format(secondsLayout), Range: [2]string{d(29), d(0)},
 		Last30: total(d(29), d(0)), Prev30: total(d(59), d(30)), Today: total(d(0), d(0)),
-		Hours: s.hours, Weekdays: s.weekdays, Apps: s.apps, LongestReply: [2]any{s.longestTokens, s.longestDay},
+		Hours: s.hours, Weekdays: s.weekdays, LongestReply: [2]any{s.longestTokens, s.longestDay},
 		CostUSD: round(s.cost, 2), CostNoCacheUSD: round(s.costNoCache, 2), SubagentReplies: s.subReplies,
 		ThinkingBlocks: s.thinking, Sessions: len(s.sessions)}
 	for n := 29; n >= 0; n-- {

@@ -1,10 +1,9 @@
 // Command claude-usage-widget is the Mac side of the Claude usage widget.
 //
 //	claude-usage-widget export        launchd, every 5 minutes: usage-daily.csv and the widget's claude-usage.json
-//	claude-usage-widget heartbeat     launchd, every minute: heartbeat.json
 //	claude-usage-widget check FILE    doctor.sh: report on a claude-usage.json
 //
-// Its state (the usage-daily.csv ledger, the price cache, heartbeat.json and a copy of the widget script) lives next
+// Its state (the usage-daily.csv ledger, the price cache and a copy of the widget script) lives next
 // to the executable, which install.sh puts in ~/.claude/token-usage.
 package main
 
@@ -17,7 +16,7 @@ import (
 	"time"
 )
 
-const usageText = `usage: claude-usage-widget export | heartbeat | check FILE
+const usageText = `usage: claude-usage-widget export | check FILE
 `
 
 const (
@@ -37,11 +36,6 @@ func main() {
 		var e env
 		if e, err = exportEnv(); err == nil {
 			err = export(e)
-		}
-	case "heartbeat":
-		var home, state string
-		if home, state, err = dirs(); err == nil {
-			err = heartbeat(home, state, time.Now())
 		}
 	case "check":
 		if len(os.Args) != 3 {
@@ -64,8 +58,8 @@ func main() {
 // env is everything export takes from outside the transcripts, read once here.
 type env struct {
 	now         time.Time
-	home        string // transcripts in .claude/projects; Claude Desktop's files in Library/Application Support/Claude
-	state       string // the ledger, the price cache, heartbeat.json and the widget script copy
+	home        string // transcripts in .claude/projects
+	state       string // the ledger, the price cache and the widget script copy
 	widget      string // Scriptable's iCloud folder: claude-usage.json and the page scripts
 	days        int    // how far back the ledger is recounted from transcripts
 	fetchPrices bool

@@ -1,5 +1,13 @@
 # 更新紀錄
 
+## 2026.11.30.4
+
+- **精簡為純 CLI 版本**：移除所有 Claude Desktop、ChatGPT Desktop、Antigravity App／IDE、Remote Control、心跳（`heartbeat`）與防睡眠（`keepawake`）相關程式碼與設定。
+- Mac 端：刪除 `mac/heartbeat.go` 與 `mac/sessions.go`，移除 `heartbeat` 子命令、`liveSessions()`、`desktopLimits()`、`chatGPTCodex` 與 `apps` 統計，`antigravity.go` 改為只掃描 `~/.gemini/antigravity-cli/brain/`；`findCLI()` 與 `cliCommand()` 改用 `cliDirs()` 納入 `fnm` 預設路徑，讓 `launchd` 環境下的 `codex` CLI 可正常找到 `node`；`usage-daily.csv` 與 `antigravity-daily.csv` 保留 `app` 欄位以相容既有帳本。
+- iPhone 端：移除「狀態」頁、「寵物」頁、心跳顯示列、`notifyWaiting` 推播開關、「趣味」頁的「Desktop／CLI」卡片，以及鎖定畫面與 Siri 語音摘要的 session 狀態欄位，主工具保留 11 頁與 10 份頁面腳本。
+- 安裝與健檢：`install.sh`、`doctor.sh`、`uninstall.sh` 移除 `--no-keepawake`、`--no-heartbeat`、`--no-desktop-pages` 與 `Claude.app` 檢查，並在升級安裝時自動清除舊版 `heartbeat`／`keepawake` plist、狀態檔與已移除的「狀態」「寵物」頁面腳本。
+- 驗證：`bash mac/build.sh`（`go vet ./...` 與全數 Go 測試含 `TestExportAntigravityPresence`、`TestExportAntigravityScanningAndLedger`、`TestExport`、`TestSkipPages`、`TestParseCodexLimits`、`TestParseCodexUsage`、`TestCodexSession`、`TestParseAgyUsage`、`TestCodexUsageEndsByUTC`、`TestFindCLIAndCLICommandFnmPATH`、`TestParsePrices` 全過）與 `bash mac/build.sh --check` 通過，`node --check --input-type=module` 通過。預覽器以無頭 Chrome 驗證 11 頁 × 3 尺寸於 `402x874`、`466x678`、`375x812`（各 33 個小工具）及 `402x874` 鎖定畫面（3 個小工具），全數 `over=0` 且無執行期錯誤。`install.sh` 隔離測試只建立 `claude-usage-widget.export.plist`（`plutil -lint` 通過），傳入 `--no-heartbeat` 回傳 exit 2。這台 Mac 實裝並以 `launchctl kickstart` 觸發匯出後通過 `doctor.sh --wait`（exit 0，印出「近 30 天 16871 次回覆」、「額度：5 小時 38%、每週 40%」、「其他方案額度：ChatGPT 5 小時 3%、每週 16%；Antigravity Gemini 5 小時 72%、每週 20%；Antigravity Claude/GPT 5 小時 0%、每週 0%」、「Codex 用量：近 30 天 3.0 億 token（統計到 11/28）」、「Antigravity 用量：近 30 天 5051 萬 token（實際 449 萬，今天 5051 萬）」），iCloud `claude-usage.json` 不含 `apps`、`live`、`remote_sessions`、`heartbeat` 欄位且 `codex_present=True`、`agy_present=True`，Scriptable 資料夾只保留主腳本與 10 份頁面腳本。
+
 ## 2026.11.30.3
 
 - **新頁「Antigravity」**：Antigravity 每天用了多少 token。總用量（未快取輸入＋輸出＋快取讀取）為主，同時標註實際使用與快取明細、今天、累計、連續天數、每日長條圖與半年熱力圖，底部列用量最高的 Antigravity 額度組。

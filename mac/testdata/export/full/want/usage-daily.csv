@@ -51,6 +51,4 @@ date,model,app,input,output,cache_write,cache_read,replies
 2026-11-28,claude-opus-5-5,CLI,81,6898,18979,428332,12
 2026-11-29,claude-haiku-5-5,CLI,12000,3150,0,433000,6
 2026-11-29,claude-opus-5-5,CLI,202,8183,10227,636051,47
-2026-11-30,claude-haiku-5-5,Desktop,8,500,0,1000,2
 2026-11-30,claude-opus-5-5,CLI,43,4331,4385,99249,3
-2026-11-30,claude-opus-5-5,Desktop,76,4880,5400,94100,19

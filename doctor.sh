@@ -13,7 +13,6 @@ DEST="${CLAUDE_USAGE_HOME:-$HOME/.claude/token-usage}"
 BIN="claude-usage-widget"
 SCRIPTABLE="$HOME/Library/Mobile Documents/iCloud~dk~simonbs~Scriptable/Documents"
 EXPORT_LABEL="${DOCTOR_EXPORT_LABEL:-claude-usage-widget.export}"
-HEART_LABEL="${DOCTOR_HEARTBEAT_LABEL:-claude-usage-widget.heartbeat}"
 FAIL=0
 ok()   { echo "[OK] $*"; }
 bad()  { echo "[!!] $*"; FAIL=1; }
@@ -26,24 +25,22 @@ else ok "macOS $(sw_vers -productVersion)"; fi
 [ -f "$HERE/mac/$BIN" ] && ok "執行檔 mac/$BIN" || bad "找不到 mac/$BIN：請重新下載這個 repo"
 n=$(find "$HOME/.claude/projects" -name '*.jsonl' 2>/dev/null | head -200 | wc -l | tr -d ' ')
 [ "$n" -gt 0 ] && ok "找到 Claude Code 使用紀錄（~/.claude/projects）" \
-  || bad "沒有 Claude Code 使用紀錄：先用 Claude Code（Desktop 的 Code 分頁或終端機 claude）做過一些事"
+  || bad "沒有 Claude Code 使用紀錄：先用終端機 claude CLI 做過一些事"
 CLAUDE_BIN=""
 for c in "$HOME/.local/bin/claude" /opt/homebrew/bin/claude /usr/local/bin/claude "$(command -v claude 2>/dev/null)"; do
   [ -n "$c" ] && [ -x "$c" ] && { CLAUDE_BIN="$c"; break; }
 done
 [ -n "$CLAUDE_BIN" ] && ok "claude CLI：${CLAUDE_BIN}（用來讀 5 小時／每週額度）" \
-  || warn "沒有 claude CLI：額度頁會改用 Claude Desktop 的舊紀錄或留空（其他頁不受影響）"
+  || warn "沒有 claude CLI：額度頁會留空（其他頁不受影響）"
 [ -d "$HOME/Library/Mobile Documents/com~apple~CloudDocs" ] && ok "iCloud 雲碟已開啟" \
   || bad "iCloud 雲碟沒開：系統設定 → Apple 帳號 → iCloud → iCloud 雲碟，打開「同步這台 Mac」"
 if [ -d "$SCRIPTABLE" ]; then ok "Scriptable 的 iCloud 資料夾存在"
 else bad "還沒有 Scriptable 的 iCloud 資料夾：在 iPhone 安裝 Scriptable（App Store 免費）、打開一次並允許 iCloud，一兩分鐘後這台 Mac 會出現該資料夾"; fi
-[ -d "/Applications/Claude.app" ] && ok "Claude Desktop 已安裝" \
-  || warn "沒有 Claude Desktop：「狀態」「寵物」頁與 Remote Control 心跳需要它"
 [ "$PRE" = 1 ] && { echo; [ "$FAIL" = 0 ] && echo "安裝前檢查通過。" || echo "請先處理 [!!] 項目。"; exit "$FAIL"; }
 
 # ---- 安裝後 ----
 echo
-agent() {  # label → prints state line, returns 0 if loaded
+agent() {
   launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1
 }
 if agent "$EXPORT_LABEL"; then
@@ -53,7 +50,6 @@ if agent "$EXPORT_LABEL"; then
     *) bad "背景匯出上次失敗（exit ${code}）：看 $DEST/export.log" ;;
   esac
 else bad "背景匯出沒有載入：執行 bash install.sh"; fi
-if agent "$HEART_LABEL"; then ok "心跳（${HEART_LABEL}）已載入"; else warn "沒有心跳（安裝時選了 --no-heartbeat，或還沒安裝）"; fi
 
 JSON="$SCRIPTABLE/claude-usage.json"
 if [ "$WAIT" = 1 ]; then

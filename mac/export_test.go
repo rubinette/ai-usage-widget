@@ -24,7 +24,7 @@ var update = flag.Bool("update", false, "rewrite each case's want/ from this pro
 //
 //	now      the time export runs at (RFC 3339)
 //	home/    $HOME. A folder name under .claude/projects containing _HOME_ gets the home path there, "/" as "-".
-//	state/   the files next to the executable (ledger, price cache, heartbeat.json, widget script)
+//	state/   the files next to the executable (ledger, price cache, widget script)
 //	mtimes   optional: "<minutes before now>\t<path under home>" lines; every other file then gets now - 1 minute
 //	want/    usage-daily.csv and widget/, the folder export writes claude-usage.json and the page scripts to
 func TestExport(t *testing.T) {
@@ -269,12 +269,12 @@ func read(t *testing.T, p string) []byte {
 
 // TestSkipPages: a skipped page gets no script, and the copy an earlier export wrote is deleted.
 func TestSkipPages(t *testing.T) {
-	e := env{state: t.TempDir(), widget: t.TempDir(), pageScripts: true, skipPages: []string{"狀態", "寵物"}}
+	e := env{state: t.TempDir(), widget: t.TempDir(), pageScripts: true, skipPages: []string{"Codex", "Antigravity"}}
 	js := []byte("Script.setWidget(pageFromName())")
 	if err := os.WriteFile(filepath.Join(e.state, widgetScript), js, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(e.widget, "Claude Token 用量・狀態.js"), js, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(e.widget, "Claude Token 用量・Codex.js"), js, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := copyScripts(e); err != nil {
@@ -282,8 +282,7 @@ func TestSkipPages(t *testing.T) {
 	}
 	got := files(t, e.widget)
 	want := []string{"Claude Token 用量.js", "Claude Token 用量・日曆.js", "Claude Token 用量・更多.js", "Claude Token 用量・洞察.js",
-		"Claude Token 用量・費用.js", "Claude Token 用量・趣味.js", "Claude Token 用量・速度.js", "Claude Token 用量・額度.js", "Claude Token 用量・各家.js",
-		"Claude Token 用量・Codex.js", "Claude Token 用量・Antigravity.js"}
+		"Claude Token 用量・費用.js", "Claude Token 用量・趣味.js", "Claude Token 用量・速度.js", "Claude Token 用量・額度.js", "Claude Token 用量・各家.js"}
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {

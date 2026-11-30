@@ -14,11 +14,12 @@ import (
 func TestExportAntigravityPresence(t *testing.T) {
 	now := othersNow(t)
 
-	t.Run("absent when no CLI, brain dir, or ledger", func(t *testing.T) {
+	t.Run("absent when no CLI, CLI brain dir, or ledger (ignores App and IDE dirs)", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
 		tmp := t.TempDir()
 		e := env{now: now, home: filepath.Join(tmp, "home"), state: filepath.Join(tmp, "state"), days: 90}
-		os.MkdirAll(e.home, 0o755)
+		os.MkdirAll(filepath.Join(e.home, ".gemini/antigravity/brain/app-conv/.system_generated/logs"), 0o755)
+		os.MkdirAll(filepath.Join(e.home, ".gemini/antigravity-ide/brain/ide-conv/.system_generated/logs"), 0o755)
 		os.MkdirAll(e.state, 0o755)
 
 		got, err := exportAntigravity(e)
@@ -123,13 +124,21 @@ func TestExportAntigravityScanningAndLedger(t *testing.T) {
 	}, "\n")
 	writeTranscript(".gemini/antigravity-cli/brain", "conv-fork", cliFork, time.Time{})
 
-	// Subagent in separate folder on App, same timestamp as fork step 6 but different step/model/tokens: must count!
-	appSub := `{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:00:00Z","model":"gemini-4-hydrogen-high","input_tokens":400,"output_tokens":100,"cache_read_tokens":500}` + "\n"
-	writeTranscript(".gemini/antigravity/brain", "sub-1", appSub, time.Time{})
+	// Subagent in separate CLI folder, same timestamp as fork step 6 but different step/model/tokens: must count!
+	cliSub := `{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:00:00Z","model":"gemini-4-hydrogen-high","input_tokens":400,"output_tokens":100,"cache_read_tokens":500}` + "\n"
+	writeTranscript(".gemini/antigravity-cli/brain", "sub-1", cliSub, time.Time{})
 
-	// IDE conversation with empty model -> "unknown"
-	ideConv := `{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:30:00Z","input_tokens":10,"output_tokens":5,"cache_read_tokens":0}` + "\n"
-	writeTranscript(".gemini/antigravity-ide/brain", "ide-1", ideConv, time.Time{})
+	// CLI conversation with empty model -> "unknown"
+	unknownModelConv := `{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T06:30:00Z","input_tokens":10,"output_tokens":5,"cache_read_tokens":0}` + "\n"
+	writeTranscript(".gemini/antigravity-cli/brain", "unknown-model-1", unknownModelConv, time.Time{})
+
+	// App and IDE conversations must be ignored in CLI-only mode.
+	writeTranscript(".gemini/antigravity/brain", "app-ignored",
+		`{"step_index":9,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T07:00:00Z","model":"ignored-app-model","input_tokens":7777,"output_tokens":888,"cache_read_tokens":9999}`+"\n",
+		time.Time{})
+	writeTranscript(".gemini/antigravity-ide/brain", "ide-ignored",
+		`{"step_index":10,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-30T07:05:00Z","model":"ignored-ide-model","input_tokens":5555,"output_tokens":666,"cache_read_tokens":7777}`+"\n",
+		time.Time{})
 
 	// File whose mtime is older than e.days must be skipped completely.
 	oldMtime := now.AddDate(0, 0, -95)
@@ -156,8 +165,8 @@ func TestExportAntigravityScanningAndLedger(t *testing.T) {
 	// Today (2026-11-30):
 	// cliMain step 4 (in 200, out 50, cr 300) + step 5 (in 0, out 40, cr 10) = 600
 	// cliFork step 6 (in 30, out 20, cr 0) = 50
-	// appSub (in 400, out 100, cr 500) = 1000
-	// ideConv (in 10, out 5, cr 0) = 15
+	// cliSub (in 400, out 100, cr 500) = 1000
+	// unknownModelConv (in 10, out 5, cr 0) = 15
 	// Total today = 1665 (actual: 200+50+0+40+30+20+400+100+10+5 = 855, cache: 300+10+500 = 810, replies: 5)
 	if got.Today.Input != 640 || got.Today.Output != 215 || got.Today.CacheRead != 810 ||
 		got.Today.Actual != 855 || got.Today.Cache != 810 || got.Today.Total != 1665 || got.Today.Replies != 5 {

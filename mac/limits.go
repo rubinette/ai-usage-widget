@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +19,7 @@ type limit struct {
 	Percent    int     `json:"percent"`
 	Resets     *string `json:"resets"`      // local time, to the minute
 	ResetsText *string `json:"resets_text"` // as the CLI printed it
-	Source     string  `json:"source"`      // "cli" or "desktop"
+	Source     string  `json:"source"`      // "cli"
 	At         string  `json:"at"`
 }
 
@@ -30,8 +29,8 @@ type limit struct {
 func planLimits(e env) []limit {
 	claude := findCLI(e.home, "claude")
 	if claude == "" {
-		fmt.Fprintln(os.Stderr, "plan_limits: claude CLI not found, using Claude Desktop's last sample")
-		return desktopLimits(e)
+		fmt.Fprintln(os.Stderr, "plan_limits: claude CLI not found")
+		return []limit{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
@@ -45,24 +44,33 @@ func planLimits(e env) []limit {
 	}
 	limits := parseUsage(string(out), e.now)
 	if len(limits) == 0 {
-		fmt.Fprintf(os.Stderr, "plan_limits: no limits in /usage output (exit %d), using Claude Desktop's last sample\n",
-			cmd.ProcessState.ExitCode())
-		return desktopLimits(e)
+		fmt.Fprintf(os.Stderr, "plan_limits: no limits in /usage output (exit %d)\n", cmd.ProcessState.ExitCode())
+		return []limit{}
 	}
 	return limits
 }
 
-// findCLI returns the first of $HOME/.local/bin/<name>, the extra paths, /opt/homebrew/bin/<name>,
-// /usr/local/bin/<name> and <name> on PATH that exists, or "". launchd starts the export with a bare PATH, hence the
-// usual install places. The extra paths come before Homebrew's because a Homebrew or npm install can be a script for
-// an interpreter that launchd's PATH lacks (npm's codex needs node).
-func findCLI(home, name string, extra ...string) string {
-	onPath, _ := exec.LookPath(name)
-	for _, c := range slices.Concat([]string{filepath.Join(home, ".local/bin", name)}, extra,
-		[]string{"/opt/homebrew/bin/" + name, "/usr/local/bin/" + name, onPath}) {
-		if _, err := os.Stat(c); c != "" && err == nil {
+// cliDirs returns common user and Homebrew CLI bin directories omitted by launchd's bare PATH.
+func cliDirs(home string) []string {
+	return []string{
+		filepath.Join(home, ".local/bin"),
+		filepath.Join(home, ".local/share/fnm/aliases/default/bin"),
+		filepath.Join(home, "Library/Application Support/fnm/aliases/default/bin"),
+		"/opt/homebrew/bin",
+		"/usr/local/bin",
+	}
+}
+
+// findCLI returns the first existing <dir>/<name> across cliDirs(home), or <name> on PATH, or "".
+func findCLI(home, name string) string {
+	for _, dir := range cliDirs(home) {
+		c := filepath.Join(dir, name)
+		if _, err := os.Stat(c); err == nil {
 			return c
 		}
+	}
+	if onPath, err := exec.LookPath(name); err == nil {
+		return onPath
 	}
 	return ""
 }
@@ -123,27 +131,4 @@ func resetTime(text string, now time.Time) *string {
 		return ptr(t.Format(minuteLayout))
 	}
 	return nil
-}
-
-// desktopLimits is the fallback: the last plan-usage sample Claude Desktop saved (only when its usage card was shown).
-func desktopLimits(e env) []limit {
-	b, err := os.ReadFile(filepath.Join(e.home, "Library/Application Support/Claude/plan-usage-history.json"))
-	var h struct {
-		Samples []struct {
-			T float64            `json:"t"`
-			U map[string]float64 `json:"u"`
-		} `json:"samples"`
-	}
-	if err != nil || !decode(b, &h) || len(h.Samples) == 0 {
-		return []limit{}
-	}
-	last := h.Samples[len(h.Samples)-1]
-	at := time.UnixMicro(int64(last.T * 1000)).In(time.Local).Format(minuteLayout)
-	out := []limit{}
-	for _, k := range []struct{ key, label string }{{"fh", "5 小時"}, {"sd", "每週"}} {
-		if v, ok := last.U[k.key]; ok {
-			out = append(out, limit{Label: k.label, Percent: int(v), Source: "desktop", At: at})
-		}
-	}
-	return out
 }

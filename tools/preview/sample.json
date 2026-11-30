@@ -339,10 +339,6 @@
    95
   ]
  ],
- "apps": {
-  "Desktop": 34108845,
-  "CLI": 61369
- },
  "longest_reply": [
   36556,
   "2026-11-02"
@@ -397,30 +393,6 @@
   "09:12",
   "22:59"
  ],
- "live": [
-  {
-   "title": "重構登入流程",
-   "state": "question",
-   "ask": "要用哪一種 token 儲存方式？",
-   "at": "2026-11-27T01:21:15+08:00",
-   "bridge": ""
-  },
-  {
-   "title": "修正首頁排版",
-   "state": "unread",
-   "ask": "",
-   "at": "2026-11-27T01:21:15+08:00",
-   "bridge": ""
-  },
-  {
-   "title": "撰寫 API 文件",
-   "state": "running",
-   "ask": "",
-   "at": "2026-11-27T01:21:15+08:00",
-   "bridge": ""
-  }
- ],
- "remote_sessions": 3,
  "limits": [
   {
    "label": "5 小時",
@@ -2035,26 +2007,6 @@
    [
     "gemini-3.5-flash-lite",
     31976488
-   ]
-  ]
- },
- "heartbeat": {
-  "beat": "2026-11-27T01:18:45+08:00",
-  "app_running": true,
-  "reopened": false,
-  "session_procs": 6,
-  "rc_serve": true,
-  "online": true,
-  "keep_awake": true,
-  "keep_awake_expected": true,
-  "on_ac": true,
-  "paused": false,
-  "beats": 32,
-  "since": "2026-11-26T01:21:15+08:00",
-  "events": [
-   [
-    "2026-11-26T22:21:15+08:00",
-    "Mac 醒來（中斷 42 分鐘）"
    ]
   ]
  },
