@@ -35,6 +35,8 @@ async function runWidget(opts = {}) {
     removedPending: [],
     reminders: [],
     calendarEvents: [],
+    downloaded: [],
+    alerts: [],
     completed: false,
   };
 
@@ -139,7 +141,11 @@ async function runWidget(opts = {}) {
     defaultForEvents: () => Promise.resolve({ id: "cal" }),
   };
   class Request {
-    loadString() { return Promise.reject(new Error("offline test")); }
+    constructor(url) { this.url = url; }
+    loadString() {
+      if (opts.requestLoadString) return opts.requestLoadString(this.url);
+      return Promise.reject(new Error("offline test"));
+    }
   }
   class UITableRow {
     constructor() { this.cells = []; }
@@ -157,15 +163,21 @@ async function runWidget(opts = {}) {
   }
   class Alert {
     addAction() {}
-    present() { return Promise.resolve(); }
+    present() {
+      events.alerts.push({ title: this.title, message: this.message });
+      return Promise.resolve();
+    }
   }
 
   const makeFM = base => ({
     documentsDirectory: () => base,
     cacheDirectory: () => base,
     joinPath: (a, b) => a + "/" + b,
-    fileExists: p => files.has(p),
-    downloadFileFromiCloud: async () => {},
+    fileExists: p => opts.fileExists ? opts.fileExists(p, files) : files.has(p),
+    downloadFileFromiCloud: async p => {
+      events.downloaded.push(p);
+      if (opts.onDownload) await opts.onDownload(p, files);
+    },
     readString: p => files.get(p) ?? null,
     writeString: (p, v) => { files.set(p, String(v)); },
     fileName: p => path.basename(p),
@@ -194,7 +206,7 @@ async function runWidget(opts = {}) {
       widgetParameter: opts.widgetParameter ?? "",
       shortcutParameter: opts.shortcutParameter ?? "",
     },
-    module: { filename: "/icloud/AI Token 用量.js" },
+    module: { filename: opts.filename ?? "/icloud/AI Token 用量.js" },
     console: { log: () => {} },
   };
 
@@ -206,6 +218,7 @@ async function runWidget(opts = {}) {
   assert.equal(events.completed, true, "script did not call Script.complete()");
   return {
     events,
+    files,
     memo: files.has("/icloud/ai-usage-state.json") ? JSON.parse(files.get("/icloud/ai-usage-state.json")) : {},
     settings: files.has("/icloud/ai-usage-settings.json") ? JSON.parse(files.get("/icloud/ai-usage-settings.json")) : {},
   };
@@ -467,6 +480,170 @@ test("settingsPage renders all 9 page rows and 2 multi-provider Lock Screen rows
     assert.ok(table.rows.some(r => r.cells[0]?.title === "鎖定畫面・圓形"));
     assert.ok(table.rows.some(r => r.cells[0]?.title === "Antigravity 費用"));
   });
+});
+
+test("iCloud eviction downloads settings/state and never overwrites unreadable state", async () => {
+  const { events, files } = await runWidget({
+    data: SAMPLE,
+    settings: { checkUpdates: false },
+    fileExists: (p, map) => p === "/icloud/ai-usage-state.json" || map.has(p),
+    onDownload: (p, map) => {
+      if (p === "/icloud/ai-usage-state.json") map.delete(p); // readString returns null (evicted/failed)
+    },
+  });
+  assert.ok(events.downloaded.includes("/icloud/ai-usage-settings.json"));
+  assert.ok(events.downloaded.includes("/icloud/ai-usage-state.json"));
+  assert.equal(files.has("/icloud/ai-usage-state.json"), false, "evicted state must not be overwritten with {}");
+});
+
+test("sideEffects prevents null-reset spam, skips past calendar events, and cancels orphaned resets", async () => {
+  const settings = {
+    notifyReset: true, notifyHigh: true, highAt: 70, weeklyReminder: true, calendarReset: true, checkUpdates: false,
+  };
+  const d = clone(SAMPLE);
+  // Null reset with high % + past weekly reset
+  d.limits[0].resets = null;
+  d.limits[0].percent = 85;
+  d.limits[0].at = "2026-11-27T01:20+08:00";
+  d.limits[1].resets = "2026-11-26T23:00+08:00"; // expired
+  d.limits[1].percent = 90;
+  d.limits[1].at = "2026-11-27T01:20+08:00";
+  d.others = [];
+
+  const first = await runWidget({ data: d, settings });
+  assert.equal(first.events.notifications.filter(n => n.identifier === "claude-high").length, 1);
+  assert.equal(first.events.calendarEvents.length, 0, "past week.resets must not create past calendar event");
+
+  // 5 minutes later: at advances on the same day, still must NOT double-notify.
+  const d2 = clone(d);
+  d2.limits[0].at = "2026-11-27T01:25+08:00";
+  const second = await runWidget({ data: d2, settings, memo: first.memo, nowMs: Date.parse("2026-11-27T01:26:00+08:00") });
+  assert.equal(second.events.notifications.filter(n => n.identifier === "claude-high").length, 0);
+
+  // Orphaned reset IDs from a disappeared pool (or notifyReset toggled off) are removed.
+  const prev = await runWidget({
+    data: SAMPLE,
+    settings: { notifyReset: true, notifyHigh: false, checkUpdates: false },
+  });
+  assert.ok(prev.memo.scheduledResets.includes("antigravity-gemini-reset-5h"));
+  const noAgy = clone(SAMPLE);
+  noAgy.others = [];
+  const afterRemove = await runWidget({
+    data: noAgy,
+    settings: { notifyReset: false, notifyHigh: false, checkUpdates: false },
+    memo: prev.memo,
+  });
+  assert.ok(afterRemove.events.removedPending.includes("antigravity-gemini-reset-5h"));
+  assert.ok(afterRemove.events.removedPending.includes("claude-reset-5h"));
+  assert.deepEqual(afterRemove.memo.scheduledResets, []);
+});
+
+test("night + transparent and warm + transparent omit backgroundGradient", async () => {
+  for (const theme of ["night", "warm"]) {
+    const { events } = await runWidget({
+      data: SAMPLE,
+      settings: { theme, transparent: true, checkUpdates: false },
+      scriptName: "AI Token 用量",
+      widgetFamily: "medium",
+    });
+    assert.equal(events.widget.backgroundStyle, "transparent", `${theme} + transparent`);
+    assert.equal(events.widget.backgroundGradient, undefined, `${theme} + transparent gradient must be omitted`);
+  }
+});
+
+test("reset formatting handles <30s, exact hours, expired subtitles, and pace anchoring", async () => {
+  const nowMs = Date.parse("2026-11-27T01:25:00+08:00");
+  const d = clone(SAMPLE);
+  // 20 seconds left -> "不到 1 分", exact 2 hours -> "2 小時" (no "0 分"), expired -> no past "重置" subtitle,
+  // 每週 Sonnet only pace supported on large limitsPage.
+  d.limits = [
+    { label: "5 小時", percent: 40, resets: "2026-11-27T01:25:20+08:00", at: "2026-11-27T01:24+08:00" },
+    { label: "每週", percent: 25, resets: "2026-11-26T23:00+08:00", at: "2026-11-27T01:24+08:00" },
+    { label: "每週 Sonnet only", percent: 20, resets: "2026-12-01T01:25+08:00", at: "2026-11-27T01:25+08:00" },
+  ];
+  const small = await runWidget({ data: d, scriptName: "AI Token 用量・Claude 額度", widgetFamily: "small", nowMs });
+  const smallTexts = collectTexts(small.events.widget).join(" ");
+  assert.ok(smallTexts.includes("5 小時：不到 1 分後重置"), smallTexts);
+  assert.ok(smallTexts.includes("每週：已重置"), smallTexts);
+
+  const large = await runWidget({ data: d, scriptName: "AI Token 用量・Claude 額度", widgetFamily: "large", nowMs });
+  const largeTexts = collectTexts(large.events.widget).join(" ");
+  assert.ok(largeTexts.includes("已重置"), largeTexts);
+  assert.ok(!largeTexts.includes("23:00 重置"), "expired weekly reset must not show past HH:mm 重置");
+
+  // Exact hour test in Siri
+  d.limits[0].resets = "2026-11-27T03:25:00+08:00"; // 2h0m exact
+  const siri = await runWidget({ data: d, runsInWidget: false, runsInApp: false, shortcutParameter: "Claude", nowMs });
+  assert.ok(siri.events.shortcutOutput.includes("2 小時後重置"), siri.events.shortcutOutput);
+  assert.ok(!siri.events.shortcutOutput.includes("0 分後重置"), siri.events.shortcutOutput);
+
+  // Early weekly warmup (2h elapsed of 168h) suppresses noisy pace spike
+  const dEarlyWeek = clone(SAMPLE);
+  dEarlyWeek.limits = [
+    { label: "5 小時", percent: 30, resets: "2026-11-27T05:25:00+08:00", at: "2026-11-27T01:25+08:00" },
+    { label: "每週", percent: 2, resets: "2026-12-03T23:25:00+08:00", at: "2026-11-27T01:25+08:00" }, // 2h used of 168h (<3.36h)
+  ];
+  const early = await runWidget({ data: dEarlyWeek, scriptName: "AI Token 用量・Claude 額度", widgetFamily: "large", nowMs });
+  const earlyTexts = collectTexts(early.events.widget).join(" ");
+  assert.ok(!earlyTexts.includes("每週照這速度"), `early week pace should be suppressed: ${earlyTexts}`);
+});
+
+test("edge guards: empty Claude limits notice, Codex 費用 routing, empty daily/calendar, usd/modelName/priceErr, settings alerts", async () => {
+  const emptyLimits = clone(SAMPLE);
+  emptyLimits.limits = [];
+  const limRes = await runWidget({ data: emptyLimits, scriptName: "AI Token 用量・Claude 額度", widgetFamily: "medium" });
+  const limTexts = collectTexts(limRes.events.widget).join(" ");
+  assert.ok(limTexts.includes("這次沒讀到 Claude 額度") && limTexts.includes("claude 登入"), limTexts);
+  assert.ok(!limTexts.includes("早於這一頁上線"), limTexts);
+
+  // "Codex 費用" routes cleanly to Codex usage, not Claude cost.
+  const codexCost = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量", widgetParameter: "Codex 費用", widgetFamily: "medium" });
+  assert.ok(collectTexts(codexCost.events.widget).some(t => t.includes("Codex 用量")));
+
+  // Missing d.today in Claude Siri and empty daily/calendar do not throw.
+  const sparse = clone(SAMPLE);
+  delete sparse.today;
+  sparse.daily = [];
+  sparse.calendar = [];
+  const siriMissingToday = await runWidget({ data: sparse, runsInWidget: false, runsInApp: false, shortcutParameter: "Claude" });
+  assert.ok(siriMissingToday.events.shortcutOutput.startsWith("Claude 狀態："));
+  const sparseWidget = await runWidget({ data: sparse, scriptName: "AI Token 用量・Claude", widgetFamily: "large" });
+  assert.ok(sparseWidget.events.widget);
+
+  // <$1 formatting, dated/bracket Claude & GPT model names, price error note
+  const priced = clone(SAMPLE);
+  priced.cost_usd = 0.42;
+  priced.costs.daily[priced.costs.daily.length - 1][1] = 0.42;
+  priced.costs.models = [["claude-3-5-sonnet-20241022", 0.42], ["gpt-5-codex", 12345]];
+  priced.costs.prices = { source: "official", fetched: "2026-11-26T10:00:00+08:00", error: "curl timeout" };
+  const costRes = await runWidget({ data: priced, scriptName: "AI Token 用量・Claude 費用", widgetFamily: "large" });
+  const costTexts = collectTexts(costRes.events.widget).join(" ");
+  assert.ok(costTexts.includes("<$1"), costTexts);
+  assert.ok(costTexts.includes("Sonnet 3.5"), costTexts);
+  assert.ok(costTexts.includes("GPT 5 Codex"), costTexts);
+  assert.ok(costTexts.includes("更新失敗"), costTexts);
+
+  // Manual update check alert feedback + selfUpdate from page copy guidance
+  const { events: settingsEv } = await runWidget({
+    data: SAMPLE,
+    runsInWidget: false,
+    runsInApp: true,
+    filename: "/icloud/AI Token 用量・Claude.js",
+    settings: { checkUpdates: true },
+    requestLoadString: async url => {
+      if (url.endsWith("/VERSION")) return "2099.1.1\n";
+      return "Script.setWidget(); const VERSION = '2099.1.1';";
+    },
+    onSettingsTable: async t => {
+      const checkBtn = t.rows.find(r => r.cells[0]?.sub === "點一下立刻檢查");
+      await checkBtn.onSelect();
+      const updBtn = t.rows.find(r => r.cells[0]?.title?.startsWith("更新到 "));
+      assert.ok(updBtn, "update row should appear after manual check");
+      await updBtn.onSelect();
+    },
+  });
+  assert.ok(settingsEv.alerts.some(a => a.title.includes("發現新版")), JSON.stringify(settingsEv.alerts));
+  assert.ok(settingsEv.alerts.some(a => a.title === "已更新" && a.message.includes("主腳本「AI Token 用量」")), JSON.stringify(settingsEv.alerts));
 });
 
 let passed = 0;

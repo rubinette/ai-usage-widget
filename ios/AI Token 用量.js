@@ -27,7 +27,7 @@ const BASE_COLORS = {
 const C = Object.assign({}, BASE_COLORS);
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.11.30.14";
+const VERSION = "2026.12.1.2";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -44,36 +44,54 @@ const DEFAULTS = {
   planUSD: 100,            // Claude 費用頁比較用的訂閱月費（美元）
   agyPlanUSD: 20,          // Antigravity 費用頁比較用的訂閱月費（美元）
 };
-function readJSON(p) {
-  try { return fm.fileExists(p) ? JSON.parse(fm.readString(p)) || {} : {}; } catch (e) { return {}; }
+async function loadJSON(p) {
+  try {
+    if (!fm.fileExists(p)) return { ok: true, value: {} };
+    await fm.downloadFileFromiCloud(p);
+    const raw = fm.readString(p);
+    if (raw == null) return { ok: false, value: {} };
+    return { ok: true, value: JSON.parse(raw) || {} };
+  } catch (e) {
+    console.log("讀取失敗：" + e);
+    return { ok: false, value: {} };
+  }
 }
 function writeJSON(p, v) { try { fm.writeString(p, JSON.stringify(v)); } catch (e) { console.log("寫入失敗：" + e); } }
-const SETTINGS = Object.assign({}, DEFAULTS, readJSON(SETTINGS_PATH));
-const MEMO = readJSON(STATE_PATH);    // what has already been notified / created, and the update check
+function writeMemo() { if (memoLoad.ok) writeJSON(STATE_PATH, MEMO); }
+const SETTINGS = Object.assign({}, DEFAULTS, (await loadJSON(SETTINGS_PATH)).value);
+const memoLoad = await loadJSON(STATE_PATH);
+const MEMO = memoLoad.value;    // what has already been notified / created, and the update check
 
 // Themes change the palette and the widget background; the transparent style shows the wallpaper.
-function applyTheme(w) {  // returns true when it set a gradient background
+function applyTheme(w) {  // returns true when it set a gradient or transparent background
   Object.assign(C, BASE_COLORS);
   if (SETTINGS.theme === "night") {
     Object.assign(C, { bg: new Color("#141a33"), card: new Color("#ffffff", 0.08), text: new Color("#f3f1ea"),
                        dim: new Color("#aab0c6"), track: new Color("#ffffff", 0.18) });
+  }
+  if (SETTINGS.transparent) {
+    w.backgroundStyle = "transparent";   // iOS / iPadOS 27.2+; ignored before
+    C.card = SETTINGS.theme === "night"
+      ? new Color("#000000", 0.35)
+      : Color.dynamic(new Color("#ffffff", 0.45), new Color("#000000", 0.3));
+    return true;
+  }
+  if (SETTINGS.theme === "night") {
     const g = new LinearGradient();
     g.colors = [new Color("#232c57"), new Color("#0d1124")];
     g.locations = [0, 1];
     w.backgroundGradient = g;
     return true;
-  } else if (SETTINGS.theme === "warm") {
+  }
+  if (SETTINGS.theme === "warm") {
     const g = new LinearGradient();
     g.colors = [Color.dynamic(new Color("#f7cdb4"), new Color("#4a2a1e")), Color.dynamic(new Color("#faf9f5"), new Color("#1f1e1d"))];
     g.locations = [0, 0.75];
     w.backgroundGradient = g;
     C.card = Color.dynamic(new Color("#ffffff", 0.55), new Color("#ffffff", 0.07));
+    return true;
   }
-  if (SETTINGS.transparent) {
-    w.backgroundStyle = "transparent";   // iOS / iPadOS 27.2+; ignored before
-    C.card = Color.dynamic(new Color("#ffffff", 0.45), new Color("#000000", 0.3));
-  }
-  return SETTINGS.theme === "warm";
+  return false;
 }
 
 // Apple's SF Symbols; falls back to a text glyph if the symbol is missing.
@@ -101,11 +119,15 @@ function change(cur, prev) {
   const p = Math.round((cur / prev - 1) * 100);
   return (p >= 0 ? "↑" : "↓") + Math.abs(p) + "%";
 }
-function usd(n) { return "$" + Math.round(n).toLocaleString("en-US"); }
+function usd(n) { return n > 0 && n < 0.5 ? "<$1" : "$" + Math.round(n).toLocaleString("en-US"); }
 function md(s) { return s.slice(5).replace("-", "/").replace(/^0/, "").replace("/0", "/"); }
 function fmtDate(d, format) { const df = new DateFormatter(); df.dateFormat = format; return df.string(d instanceof Date ? d : new Date(d)); }
 function shortTime(iso) { return fmtDate(iso, "M/d HH:mm"); }
 function hhmm(d) { return fmtDate(d, "HH:mm"); }
+function localDay(ms) {
+  const d = new Date(ms);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
 
 // weight: "bold" | "round" (big rounded numbers) | undefined
 function label(stack, text, size, color, weight) {
@@ -293,6 +315,7 @@ function fillRoundRect(dc, x, y, w, h, r, color) {
 }
 function bars(values, color, w, h, highlight, ticks) {
   const dc = newImage(w, h + (ticks ? 12 : 0));
+  if (!values || !values.length) return dc.getImage();
   const max = Math.max(...values, 1), gap = 2;
   const bw = (w - gap * (values.length - 1)) / values.length;
   values.forEach((v, i) => {
@@ -301,10 +324,10 @@ function bars(values, color, w, h, highlight, ticks) {
   });
   if (ticks) {
     dc.setFont(Font.systemFont(9));
-    dc.setTextColor(Color.gray());
+    dc.setTextColor(C.dim);
     ticks.forEach(([i, text]) => {
       const x = i * (bw + gap);
-      if (i === values.length - 1) { dc.setTextAlignedRight(); dc.drawTextInRect(text, new Rect(x + bw - 40, h + 2, 40, 11)); }
+      if (i === values.length - 1) { dc.setTextAlignedRight(); dc.drawTextInRect(text, new Rect(Math.max(0, x + bw - 40), h + 2, 40, 11)); }
       else if (i === 0) { dc.setTextAlignedLeft(); dc.drawTextInRect(text, new Rect(0, h + 2, 40, 11)); }
       else { dc.setTextAlignedCenter(); dc.drawTextInRect(text, new Rect(x + bw / 2 - 20, h + 2, 40, 11)); }
     });
@@ -321,12 +344,14 @@ function progress(width, pct, color, h, track = C.track) {
 function rankBars(list, w, rowH, nameW, fmtValue, fontSize, accent = C.actual) {
   const fs = fontSize || 10;
   const dc = newImage(w, rowH * list.length);
+  if (!list.length) return dc.getImage();
   const max = Math.max(...list.map(x => x[1]), 1);
-  const numW = 46, barW = w - nameW - numW - 6;
+  const maxLen = Math.max(...list.map(([, n]) => String(fmtValue(n)).length), 4);
+  const numW = Math.max(46, Math.ceil(maxLen * fs * 0.65) + 4), barW = Math.max(12, w - nameW - numW - 6);
   list.forEach(([name, n], i) => {
     const y = i * rowH;
     dc.setFont(Font.systemFont(fs));
-    dc.setTextColor(Color.gray());
+    dc.setTextColor(C.dim);
     dc.setTextAlignedLeft();
     const ty = y + (rowH - fs * 1.25) / 2;
     dc.drawTextInRect(name, new Rect(0, ty, nameW - 4, rowH));
@@ -362,27 +387,32 @@ function ring(size, pct, color, opts = {}) {
   dc.drawTextInRect(opts.text ?? (pct + "%"), new Rect(0, c - size * (opts.sub ? 0.2 : 0.16), size, size * 0.34));
   if (opts.sub) {
     dc.setFont(Font.systemFont(size * (opts.subScale || 0.12)));
-    dc.setTextColor(opts.subColor || Color.gray());
+    dc.setTextColor(opts.subColor || C.dim);
     dc.drawTextInRect(opts.sub, new Rect(0, c + size * 0.1, size, size * 0.2));
   }
   return dc.getImage();
 }
 
 // ---------- 額度 ----------
-function limitColor(p) { return p >= 80 ? C.bad : p >= 50 ? C.warn : C.good; }
+function limitColor(p) { return p >= (SETTINGS.highAt || 80) ? C.bad : p >= 50 ? C.warn : C.good; }
 function limitPct(x) { return x.resets && new Date(x.resets) <= Date.now() ? 0 : x.percent; }
+function formatLeftMins(mins) {
+  const hrs = Math.floor(mins / 60), rem = mins % 60;
+  return hrs ? (rem ? hrs + " 小時 " + rem + " 分" : hrs + " 小時") : mins + " 分";
+}
 function resetText(x, short) {
   if (!x.resets) return "";
-  const t = new Date(x.resets), mins = Math.round((t - Date.now()) / 60000);
-  if (mins <= 0) return "已重置";
-  const left = mins >= 60 ? Math.floor(mins / 60) + " 小時 " + (mins % 60) + " 分" : mins + " 分";
+  const t = new Date(x.resets), ms = t - Date.now();
+  if (ms <= 0) return "已重置";
+  if (ms < 60000) return short ? "不到 1 分後重置" : hhmm(t) + " 重置・不到 1 分";
+  const mins = Math.round(ms / 60000), left = formatLeftMins(mins);
   if (mins < 1440) return short ? left + "後重置" : hhmm(t) + " 重置・還有 " + left;
   const wd = "日一二三四五六"[t.getDay()];
   return short ? "週" + wd + "重置" : "週" + wd + " " + shortTime(x.resets).split(" ")[1] + " 重置";
 }
 function windowHours(label) {
   if (label === "5 小時") return 5;
-  if (label === "每週") return 168;
+  if (label === "每週" || label.startsWith("每週 ")) return 168;
   let m = /^(\d+(?:\.\d+)?)\s*小時$/.exec(label);
   if (m) return Number(m[1]);
   m = /^(\d+(?:\.\d+)?)\s*天$/.exec(label);
@@ -441,9 +471,10 @@ function usagePlan(name, limits) {
   return L.length ? { name, limits: L } : null;
 }
 // Claude and Antigravity count up to today and split out the cache.
-function splitTotals(L, P, T) {
-  return { last30: L.total, prev30: P.total, actual30: L.actual, cacheShare: L.total ? Math.round(L.cache / L.total * 1000) / 10 : 0,
-    latest: { label: "今天", total: T.total, sub: T.total ? "快取 " + fmt(T.cache) : "今天還沒用" } };
+function splitTotals(L = {}, P = {}, T = {}) {
+  const lt = L.total || 0, la = L.actual || 0, lc = L.cache || 0, pt = P.total || 0, tt = T.total || 0, tc = T.cache || 0;
+  return { last30: lt, prev30: pt, actual30: la, cacheShare: lt ? Math.round(lc / lt * 1000) / 10 : 0,
+    latest: { label: "今天", total: tt, sub: tt ? "快取 " + fmt(tc) : "今天還沒用" } };
 }
 function usageLayout(w, d, family, u) {
   const cw = contentWidth(family), color = new Color(u.hex);
@@ -470,8 +501,9 @@ function usageLayout(w, d, family, u) {
     [u.latest.label, fmt(u.latest.total), u.latest.sub, color],
     ["累計", known(u.lifetime, fmt), "連續 " + days(u.streak), color],
   ], cw);
-  const n = u.bars.length - 1, chart = h => addImg(w, bars(heights, color, cw, h, undefined,
-    [0, n >> 1, n].map(i => [i, md(u.bars[i][0])])), cw, h + 12);
+  const n = u.bars.length - 1;
+  const chartTicks = u.bars.length ? [...new Set([0, n >> 1, n])].map(i => [i, md(u.bars[i][0])]) : undefined;
+  const chart = h => addImg(w, bars(heights, color, cw, h, undefined, chartTicks), cw, h + 12);
   const footer = size => {
     const r = w.addStack();
     r.centerAlignContent();
@@ -548,8 +580,13 @@ function antigravityPage(w, d, family) {
 // At the current pace, how full the window will be when it resets (null when too early to tell).
 function pace(x, windowHours) {
   if (!windowHours || !x.resets) return null;
-  const left = (new Date(x.resets) - Date.now()) / 3600000, used = windowHours - left;
-  if (left <= 0 || used < 0.25) return null;
+  const now = Date.now(), resetMs = new Date(x.resets).getTime();
+  if (resetMs <= now) return null;
+  const atMs = x.at ? new Date(x.at).getTime() : NaN;
+  const ref = Number.isFinite(atMs) && atMs <= now ? atMs : now;
+  const left = (resetMs - ref) / 3600000, used = windowHours - left;
+  const minUsed = Math.max(0.25, windowHours * 0.02);
+  if (left <= 0 || used < minUsed) return null;
   return Math.min(999, Math.round(limitPct(x) / used * windowHours));
 }
 
@@ -631,9 +668,9 @@ function limitsLayout(w, d, family, u) {
       const left = rs.endsWith("後重置") ? rs.replace("後重置", "") : rs;
       if (left) label(t, BIG || !rs.endsWith("後重置") ? left : "還有 " + left, S(10, 12), limitColor(p), "bold");
     }
-    if (x.resets) {
+    if (x.resets && new Date(x.resets) > Date.now()) {
       label(t, fmtDate(x.resets, new Date(x.resets) - Date.now() < 86400000 ? "HH:mm" : "M/d HH:mm") + " 重置", S(9, 11), C.dim);
-    } else if (x.percent && x.at) label(t, shortTime(x.at), S(9, 11), C.dim);
+    } else if (!x.resets && x.percent && x.at) label(t, shortTime(x.at), S(9, 11), C.dim);
   });
   if (family === "medium") {
     w.addSpacer(6);
@@ -647,7 +684,7 @@ function limitsLayout(w, d, family, u) {
     tiles(w, paces.map(([x, p]) => [x.label + "照這速度", "約 " + p + "%", p >= 100 ? "會在重置前用完" : "重置時會用到", limitColor(p)]), cw, 20);
     w.addSpacer(otherPools.length ? 12 : 16);
   }
-  extra.forEach(x => { limitRow(w, x, cw); });
+  extra.forEach((x, i) => { if (i) w.addSpacer(6); limitRow(w, x, cw); });
   if (otherPools.length) {
     if (extra.length) w.addSpacer(8);
     if (otherPools.length === 1 && !extra.length) {
@@ -664,7 +701,8 @@ function limitsLayout(w, d, family, u) {
 function limitsPage(w, d, family) {
   if (!("limits" in d)) return oldData(w, "Claude 額度", d);
   const list = d.limits || [];
-  if (!list.length) return oldData(w, "Claude 額度", d, "這次沒讀到額度");
+  if (!list.length) return notice(w, d, "Claude 額度", C.actual, "這次沒讀到 Claude 額度",
+    "這台 Mac 沒讀到 Claude 額度。請確認已安裝並在終端機執行 claude 登入一次。");
   limitsLayout(w, d, family, {
     smallTitle: "Claude 額度", title: "Claude 方案額度", color: C.actual,
     main: mainLimits(d), extra: list.filter(x => x.label.startsWith("每週 ")),
@@ -842,6 +880,7 @@ function calendarGrid(cal, weeks, width, gap, showMonths, hex = "#d97757") {
   const cell = (width - gap * (weeks - 1)) / weeks;
   const top = showMonths ? 13 : 0;
   const dc = newImage(width, top + cell * 7 + gap * 6);
+  if (!cal || !cal.length) return dc.getImage();
   const today = new Date(cal[cal.length - 1][0] + "T12:00:00");
   const wd = (today.getDay() + 6) % 7;                   // Monday = 0
   const start = new Date(today.getTime() - ((weeks - 1) * 7 + wd) * 86400000);
@@ -852,7 +891,7 @@ function calendarGrid(cal, weeks, width, gap, showMonths, hex = "#d97757") {
   const cuts = [q(0.25), q(0.5), q(0.75)];
   const alpha = v => v <= 0 ? 0 : v <= cuts[0] ? 0.3 : v <= cuts[1] ? 0.5 : v <= cuts[2] ? 0.75 : 1;
   dc.setFont(Font.systemFont(9));
-  dc.setTextColor(Color.gray());
+  dc.setTextColor(C.dim);
   let lastMonth = -1;
   for (let col = 0; col < weeks; col++) {
     for (let row = 0; row < 7; row++) {
@@ -993,8 +1032,8 @@ function lockPage(w, d, family, provider = "all") {
 function speakWindow(x) {
   let s = x.label + "用了百分之" + limitPct(x);
   if (canTick(x)) {
-    const m = Math.round((new Date(x.resets) - Date.now()) / 60000);
-    s += "，" + (m >= 60 ? Math.floor(m / 60) + " 小時 " : "") + (m % 60) + " 分後重置";
+    const ms = new Date(x.resets) - Date.now();
+    s += ms < 60000 ? "，不到 1 分後重置" : "，" + formatLeftMins(Math.round(ms / 60000)) + "後重置";
   }
   return s;
 }
@@ -1002,8 +1041,8 @@ function spokenSummary(d, provider = "all") {
   if (!d) return "現在讀不到用量資料。";
   if (provider === "claude") {
     const parts = mainLimits(d).map(speakWindow);
-    parts.push("今天用了 " + fmt(d.today.actual) + " token");
-    return "Claude 狀態：" + parts.join("；") + "。";
+    if (d.today) parts.push("今天用了 " + fmt(d.today.actual) + " token");
+    return parts.length ? "Claude 狀態：" + parts.join("；") + "。" : "目前讀不到 Claude 狀態。";
   }
   if (provider === "codex") {
     const gpt = (d.others || []).find(o => o.name === "ChatGPT");
@@ -1036,12 +1075,17 @@ function spokenSummary(d, provider = "all") {
 }
 
 function modelName(m) {
-  const s = String(m);
+  const s = String(m).replace(/(?:-\d{8}|\[[^\]]+\])+$/, "");
   if (s.startsWith("claude-")) {
     const x = s.slice(7).split("-");
-    return x[0].charAt(0).toUpperCase() + x[0].slice(1) + " " + x.slice(1).join(".");
+    const famIdx = x.findIndex(p => /^[a-z]+$/i.test(p));
+    if (famIdx > 0) {
+      const fam = x[famIdx].charAt(0).toUpperCase() + x[famIdx].slice(1);
+      return fam + " " + x.slice(0, famIdx).join(".");
+    }
+    return x[0].charAt(0).toUpperCase() + x[0].slice(1) + (x.length > 1 ? " " + x.slice(1).join(".") : "");
   }
-  return s.replace(/-preview$/, "").split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  return s.replace(/-preview$/, "").split("-").map(w => w.toLowerCase() === "gpt" ? "GPT" : w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 }
 // ---- 費用：照 API 牌價換算的費用（近 30 天，與訂閱月費比較） ----
 // costs: daily [[date, usd]] × 30, models [[model, usd]], months [[YYYY-MM, usd, days with data]]
@@ -1054,7 +1098,8 @@ function costLayout(w, d, family, u) {
   const vals = c.daily.map(x => x[1]);
   // Prices come from the official pricing page (read by the Mac at most once a day), else the built-in table.
   const priceDate = c.prices && c.prices.fetched ? md(c.prices.fetched.slice(0, 10)) : "";
-  const priceNote = priceDate ? "API 牌價 " + priceDate + " 更新" : "內建 API 牌價";
+  const priceErr = c.prices && c.prices.error && family !== "small" ? "（更新失敗）" : "";
+  const priceNote = (priceDate ? "API 牌價 " + priceDate + " 更新" : "內建 API 牌價") + priceErr;
   const saved = Math.max(0, noCache - total);
   if (family === "small") {
     header(w, d, u.smallTitle, u.color);
@@ -1077,7 +1122,7 @@ function costLayout(w, d, family, u) {
     ["今天", usd(today), month ? "本月 " + usd(month[1]) : "", u.color],
     ["快取省下", usd(saved), "沒快取要 " + usd(noCache), C.cache],
   ], cw);
-  const n = c.daily.length, ticks = n ? [[0, md(c.daily[0][0])], [Math.floor(n / 2), md(c.daily[Math.floor(n / 2)][0])], [n - 1, md(c.daily[n - 1][0])]] : [];
+  const n = c.daily.length, ticks = n ? [...new Set([0, Math.floor(n / 2), n - 1])].map(i => [i, md(c.daily[i][0])]) : [];
   if (family === "medium") {
     w.addSpacer(6);
     addImg(w, bars(vals, u.color, cw, 26, undefined, ticks), cw, 38);
@@ -1143,6 +1188,7 @@ async function sideEffects(d) {
   if (MEMO.reminderFor && !MEMO.reminderForMap.claude) MEMO.reminderForMap.claude = MEMO.reminderFor;
   if (MEMO.eventFor && !MEMO.eventForMap.claude) MEMO.eventForMap.claude = MEMO.eventFor;
 
+  const activeResetIds = new Set();
   for (const pool of planPools(d)) {
     const [five, week] = windows(pool);
     // 1. Reset reminders are scheduled ahead for the exact reset time (same identifier = rescheduled, not duplicated).
@@ -1151,11 +1197,12 @@ async function sideEffects(d) {
       try {
         if (SETTINGS.notifyReset && x && x.resets && new Date(x.resets) > now && x.percent > 0) {
           await notify(id, pool.label + " " + x.label + "額度回滿了", "剛重置，可以繼續放心用。", { at: new Date(x.resets), sound: "complete" });
+          activeResetIds.add(id);
         } else await Notification.removePending([id]);
       } catch (e) { console.log("排定重置通知失敗：" + e); }
     }
-    // 2. High use: once per 5-hour window per provider pool.
-    const key = five && (five.resets || five.at);
+    // 2. High use: once per 5-hour window per provider pool (daily cap when resets is missing).
+    const key = five && (five.resets || "day:" + (five.at ? String(five.at).slice(0, 10) : localDay(now)));
     if (SETTINGS.notifyHigh && five && key && limitPct(five) >= SETTINGS.highAt && MEMO.highForMap[pool.id] !== key) {
       try {
         await notify(pool.id + "-high", pool.label + " 5 小時額度用了 " + limitPct(five) + "%", (resetText(five, false) || "已達門檻") + "。", {});
@@ -1163,7 +1210,7 @@ async function sideEffects(d) {
       } catch (e) { console.log("高用量通知失敗：" + e); }
     }
     // 3. Reminders and calendar (asks for permission the first time; turn on in the settings page).
-    const wkey = week && (week.resets || week.at);
+    const wkey = week && (week.resets || "day:" + (week.at ? String(week.at).slice(0, 10) : localDay(now)));
     if (SETTINGS.weeklyReminder && week && wkey && limitPct(week) >= SETTINGS.highAt && MEMO.reminderForMap[pool.id] !== wkey) {
       try {
         const r = new Reminder();
@@ -1175,7 +1222,7 @@ async function sideEffects(d) {
         MEMO.reminderForMap[pool.id] = wkey;
       } catch (e) { console.log("建立提醒事項失敗：" + e); }
     }
-    if (SETTINGS.calendarReset && week && week.resets && MEMO.eventForMap[pool.id] !== week.resets) {
+    if (SETTINGS.calendarReset && week && week.resets && new Date(week.resets) > now && MEMO.eventForMap[pool.id] !== week.resets) {
       try {
         const ev = new CalendarEvent();
         ev.title = pool.label + " 每週額度重置";
@@ -1187,19 +1234,32 @@ async function sideEffects(d) {
       } catch (e) { console.log("寫入行事曆失敗：" + e); }
     }
   }
+  const staleResetIds = (MEMO.scheduledResets || []).filter(id => !activeResetIds.has(id));
+  if (staleResetIds.length) {
+    try { await Notification.removePending(staleResetIds); } catch (e) { console.log("清除過期通知失敗：" + e); }
+  }
+  MEMO.scheduledResets = [...activeResetIds];
   // 5. New version on GitHub? Only reads a tiny text file, at most every 12 hours; nothing is sent.
   if (SETTINGS.checkUpdates && (!MEMO.checkedAt || now - MEMO.checkedAt > 12 * 3600 * 1000)) {
     await checkUpdate();
   }
-  writeJSON(STATE_PATH, MEMO);
+  writeMemo();
 }
 async function checkUpdate() {
   try {
     const r = new Request("https://raw.githubusercontent.com/" + REPO + "/main/VERSION");
     r.timeoutInterval = 8;
     const v = (await r.loadString()).trim();
-    if (/^\d{4}\.\d{1,2}\.\d{1,2}(\.\d+)?$/.test(v)) { MEMO.latest = v; MEMO.checkedAt = Date.now(); }
-  } catch (e) { console.log("檢查更新失敗：" + e); }
+    if (/^\d{4}\.\d{1,2}\.\d{1,2}(\.\d+)?$/.test(v)) {
+      MEMO.latest = v;
+      MEMO.checkedAt = Date.now();
+      return { ok: true, latest: v };
+    }
+    return { ok: false, err: "版本格式無效" };
+  } catch (e) {
+    console.log("檢查更新失敗：" + e);
+    return { ok: false, err: String(e) };
+  }
 }
 function newer(a, b) {  // is version a newer than b?
   const x = String(a || "").split(".").map(Number), y = String(b || "").split(".").map(Number);
@@ -1216,8 +1276,10 @@ async function selfUpdate() {
   if (!code.includes("Script.setWidget") || !code.includes("const VERSION")) throw new Error("下載的內容不像這個小工具");
   // A page copy ("AI Token 用量・Claude 費用") updates the main script; the Mac rewrites the copies from it.
   const own = module.filename;
-  const target = fm.fileName(own).includes("・") ? fm.joinPath(fm.documentsDirectory(), MAIN_SCRIPT + ".js") : own;
+  const isCopy = fm.fileName(own).includes("・");
+  const target = isCopy ? fm.joinPath(fm.documentsDirectory(), MAIN_SCRIPT + ".js") : own;
   fm.writeString(target, code);
+  return { isCopy };
 }
 
 // ---------- App 裡的設定頁 ----------
@@ -1320,10 +1382,19 @@ async function settingsPage(data) {
     header("版本");
     toggle("checkUpdates", "自動檢查新版", "每 12 小時讀一次 GitHub 上的版本號，不傳出任何資料");
     action("目前 " + VERSION + (MEMO.latest ? "・GitHub 最新 " + MEMO.latest : ""), "點一下立刻檢查", async () => {
-      await checkUpdate(); writeJSON(STATE_PATH, MEMO); });
+      const res = await checkUpdate();
+      writeMemo();
+      if (!res.ok) await info("檢查失敗", res.err);
+      else if (hasUpdate()) await info("發現新版 " + MEMO.latest, "點下方「更新到 " + MEMO.latest + "」即可下載新版。");
+      else await info("已是最新版", "目前使用的 " + VERSION + " 已是最新版本。");
+    });
     if (hasUpdate()) action("更新到 " + MEMO.latest, "從 GitHub 下載新版取代這個腳本，完成後重新執行", async () => {
-      try { await selfUpdate(); await info("已更新", "請關掉後重新執行腳本。"); }
-      catch (e) { await info("更新失敗", String(e)); } }, true);
+      try {
+        const { isCopy } = await selfUpdate();
+        await info("已更新", isCopy
+          ? "已更新主腳本「AI Token 用量」，請改由主腳本執行；其他頁面會在下次匯出時自動同步。"
+          : "請關掉後重新執行腳本。");
+      } catch (e) { await info("更新失敗", String(e)); } }, true);
     t.reload();
   }
   render();
@@ -1349,6 +1420,7 @@ function pickPage(param) {
   const isAgy = p.includes("antigravity") || p.includes("agy"), isCodex = p.includes("codex"),
     isLimit = p.includes("額度") || p.includes("limit"), isCost = p.includes("費用") || p.includes("cost");
   if (isAgy && isCost) return antigravityCostPage;
+  if (isCodex && isCost) return codexPage;
   if (isCost) return costPage;
   if (isAgy && isLimit) return antigravityLimitsPage;
   if (isCodex && isLimit) return codexLimitsPage;
