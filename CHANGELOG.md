@@ -1,5 +1,19 @@
 # 更新紀錄
 
+## 2026.12.1.3（App 總覽明細、快取過時與耗盡預警、全量模擬圖同步）
+
+- **Scriptable App 內跨家總覽與明細頁（`ios/AI Token 用量.js`、`VERSION`）**：
+  - 將原本直接進入設定頁的 App 入口重構為 `appPage` 多分頁介面（主腳本預設打開「總覽」，各頁腳本依工具直接開啟「Claude」、「Codex」或「Agy」分頁），並保留頂部導覽列切換「設定」與全部 9 頁尺寸／鎖定畫面預覽（預覽後於 `finally` 還原 `BASE_COLORS`，避免夜間／暖橘主題污染 App 表格）。
+  - **總覽頁**：並排呈現各模型組即時額度、單一工具快取過時標記、超標耗盡預警、近 30 天用量與 Claude＋Antigravity 合計估價、原地重新讀取 iCloud `ai-usage.json`，以及新版更新橫幅。
+  - **各家明細頁**：完整顯示 `ai-usage.json` 既有欄位，包含 Claude 與 Antigravity 的未快取輸入／輸出／快取寫入／快取讀取與回覆數明細、前 5 名模型費用與占比、近 6 個月費用歷史、Antigravity 近 30 天各模型 token 排行，以及 Codex 帳號近 7 天每日紀錄與近 6 個月彙整。
+- **單一工具快取過時標示、消耗耗盡預警與每週高用量通知（`ios/AI Token 用量.js`、`tools/preview/index.html`、`tools/test_widget.mjs`）**：
+  - 新增 `limitCacheAgeMin`／`limitCacheMins` 依各視窗 `x.at` 與 `d.generated` 的差值判斷單一工具是否沿用 `last-good` 舊快取（`>= 10` 分鐘）：於「各家」小／中／大尺寸只針對過時工具標示「舊」／「快取」／「快取 N 分前」，並於「Claude／Codex／Antigravity 額度」標題列改以橘色顯示真實快取時間，其餘工具維持正常時間。
+  - 新增 `depleteText` 與 `hottestPace` 推估額度在重置前用完的剩餘時間（「即將用完」／「約 N 分用完」／「約 X 天 Y 小時用完」／「已達上限」），顯示於「額度」大尺寸速度卡及「各家」小／中／大尺寸警示列；`sideEffects` 同步補強 5 小時推播內文並新增 `notifyWeeklyHigh`（每週高用量推播開關與去重紀錄）。
+  - 預覽器支援 `&cache_stale=1` 模擬過時 `x.at` 壓力測試，無頭檢查與 `tools/test_widget.mjs` 補齊 21 項測試驗證。
+- **全量 README 模擬圖一鍵同步（`tools/verify_preview.mjs`、`docs/images/widgets/`、`README.md`、`CLAUDE.md`）**：
+  - 擴充 `node tools/verify_preview.mjs --shots` 一口氣產生並驗證全部 34 張 `docs/images/widgets/*.png`（9 頁 × 3 尺寸、4 張夜空／暖橘主題圖與 3 張鎖定畫面圖），補齊先前停留在 11/29 舊版的 `6-limits-*`、`10-theme-*`、`11-theme-*`、`13-cost-*` 並更新文件。
+- **驗證**：`cd mac && go vet ./... && go test -race -count=1 ./...` 與 `bash mac/build.sh --check`、`node --check --input-type=module < "ios/AI Token 用量.js"`、`node tools/test_widget.mjs`（21/21）、`node tools/check_contracts.mjs`（6/6）與 `node tools/verify_preview.mjs`（32 組全螢幕／主題／`cache_stale=1`／鎖定畫面全數 `overs=0`）全數通過。
+
 ## 2026.12.1.2（雙端穩定性、計價與跨檔案契約閘門）
 
 - **Mac 端解析、計價、寫入耐用度與 CLI 修正（`mac/`）**：

@@ -178,15 +178,35 @@ try {
 
   if (shots) {
     await setFixedClock("2026-11-27T01:25:00+08:00");
-    for (const [fam, outName] of [
-      ["accessoryCircular", "8-lock-circular.png"],
-      ["accessoryRectangular", "8-lock-rectangular.png"],
-      ["accessoryInline", "8-lock-inline.png"],
-    ]) {
-      await runCheck(`SHOT ${fam}`, `?data=sample.json&lock=1&pages=&only=${fam}&shot=1`);
+    const homePages = [
+      ["Claude", "1-usage"],
+      ["Claude 額度", "6-limits"],
+      ["Claude 費用", "13-cost"],
+      ["", "14-plans"],
+      ["Codex", "15-codex"],
+      ["Antigravity", "16-antigravity"],
+      ["Antigravity 費用", "17-antigravity-cost"],
+      ["Codex 額度", "18-codex-limits"],
+      ["Antigravity 額度", "19-antigravity-limits"],
+    ];
+    const README_SHOTS = [
+      ...homePages.flatMap(([pg, prefix]) => ["small", "medium", "large"].map(fam => ({
+        out: `${prefix}-${fam}.png`,
+        query: `?data=sample.json&pages=${encodeURIComponent(pg)}&only=${fam}&shot=1`,
+      }))),
+      { out: "10-theme-night-large.png", query: "?data=sample.json&pages=&only=large&theme=night&shot=1" },
+      { out: "10-theme-night-medium.png", query: `?data=sample.json&pages=${encodeURIComponent("Claude 額度")}&only=medium&theme=night&shot=1` },
+      { out: "11-theme-warm-large.png", query: "?data=sample.json&pages=Claude&only=large&theme=warm&shot=1" },
+      { out: "11-theme-warm-medium.png", query: `?data=sample.json&pages=${encodeURIComponent("Claude 費用")}&only=medium&theme=warm&shot=1` },
+      { out: "8-lock-circular.png", query: "?data=sample.json&lock=1&pages=&only=accessoryCircular&shot=1", pad: 8 },
+      { out: "8-lock-rectangular.png", query: "?data=sample.json&lock=1&pages=&only=accessoryRectangular&shot=1", pad: 8 },
+      { out: "8-lock-inline.png", query: "?data=sample.json&lock=1&pages=&only=accessoryInline&shot=1", pad: 8 },
+    ];
+    for (const s of README_SHOTS) {
+      await runCheck(`SHOT ${s.out}`, s.query, 1);
       const boxRes = await cdp("Runtime.evaluate", {
         expression: `(() => {
-          document.body.style.padding = "8px";
+          ${s.pad ? `document.body.style.padding = "${s.pad}px";` : ""}
           const r = document.body.getBoundingClientRect();
           return { x: r.x, y: r.y, width: r.width, height: r.height };
         })()`,
@@ -194,8 +214,8 @@ try {
       });
       const clip = { ...boxRes.result.value, scale: 1 };
       const shot = await cdp("Page.captureScreenshot", { format: "png", clip });
-      fs.writeFileSync(path.join(ROOT, "docs/images/widgets", outName), Buffer.from(shot.data, "base64"));
-      console.log(`SHOT  wrote ${outName} (${clip.width}x${clip.height}@2x)`);
+      fs.writeFileSync(path.join(ROOT, "docs/images/widgets", s.out), Buffer.from(shot.data, "base64"));
+      console.log(`SHOT  wrote ${s.out} (${clip.width}x${clip.height}@2x)`);
     }
   }
 } finally {
