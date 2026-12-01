@@ -34,6 +34,7 @@ const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
 const DEFAULTS = {
   notifyReset: true,       // 5 小時／每週額度重置時推播
   notifyHigh: true,        // 5 小時額度超過門檻時推播
+  notifyWeeklyHigh: true,  // 每週額度超過門檻時推播
   highAt: 80,              // 門檻（%）
   transparent: false,      // 透明背景（iOS 27.2 以上）
   theme: "default",        // default | warm | night
@@ -211,15 +212,15 @@ function addImg(stack, img, w, h) {
   return i;
 }
 
-// Header: ✻ title ……… 3 分鐘前（orange after 90 minutes）
-function header(w, d, title, color = C.actual) {
+// Header: ✻ title ……… 3 分鐘前（orange after 90 minutes, or cached age）
+function header(w, d, title, color = C.actual, opts = null) {
   const h = w.addStack();
   h.centerAlignContent();
   sym(h, "sparkle", S(12, 14), color, "✻");
   h.addSpacer(4);
   label(h, title, S(12, 14), C.text, "bold");
   h.addSpacer();
-  if (d) ageLabel(h, d, S(10, 11));
+  if (d) ageLabel(h, d, S(10, 11), opts && opts.cacheMins ? opts.cacheMins : 0);
   // Tapping the title bar reloads the widget in place (a stack action, iOS 17+), so you need not open Scriptable.
   // The system refresh button (addRefreshButton) is a 40 pt circle that made iOS shrink the whole page,
   // so the bar itself is the button and a small ↻ glyph only marks it. The render ignores the action id.
@@ -252,10 +253,39 @@ function canTick(x) {
   const ms = new Date(x.resets) - Date.now();
   return ms > 0 && ms < 86400000;
 }
+function formatAgeMins(mins, compact) {
+  if (mins < 60) return compact ? mins + "m" : mins + " 分前";
+  if (mins < 1440) return compact ? Math.floor(mins / 60) + "h" : Math.floor(mins / 60) + " 小時前";
+  return Math.floor(mins / 1440) + (compact ? "d" : " 天前");
+}
+function limitCacheAgeMin(limits, d) {
+  const genMs = d && d.generated ? new Date(d.generated).getTime() : NaN;
+  if (!Number.isFinite(genMs)) return 0;
+  let oldest = 0;
+  for (const x of limits || []) {
+    if (!x || !x.at) continue;
+    const atMs = new Date(x.at).getTime();
+    if (!Number.isFinite(atMs)) continue;
+    const mins = Math.round((genMs - atMs) / 60000);
+    if (mins > oldest) oldest = mins;
+  }
+  return oldest >= 10 ? oldest : 0;
+}
+function limitCacheMins(limits, d) {
+  const gap = limitCacheAgeMin(limits, d);
+  if (!gap) return 0;
+  const genMs = new Date(d.generated).getTime();
+  return Math.max(0, Math.round((Date.now() - genMs) / 60000)) + gap;
+}
+function shortWindowLabel(l) { return l === "5 小時" ? "5h" : l === "每週" ? "週" : l; }
 // Plain text, worked out when the widget is drawn. (A live relative date follows the phone's region
 // format and came out as 「20 min, 44 sec前」.) A small widget shows the clock time instead (「16:27」):
 // 「4 分鐘前」 left no room for a long title such as 「Antigravity」 on a 130 pt wide small widget.
-function ageLabel(stack, d, size) {
+function ageLabel(stack, d, size, cacheMins = 0) {
+  if (cacheMins > 0) {
+    label(stack, SMALL ? "快取" : "快取 " + formatAgeMins(cacheMins), size, C.warn);
+    return;
+  }
   const gen = new Date(d.generated);
   const mins = Math.max(0, Math.round((Date.now() - gen.getTime()) / 60000));
   const color = mins > 90 ? C.warn : C.dim;
@@ -589,11 +619,45 @@ function pace(x, windowHours) {
   if (left <= 0 || used < minUsed) return null;
   return Math.min(999, Math.round(limitPct(x) / used * windowHours));
 }
+function depleteText(x, wh) {
+  if (!wh || !x || !x.resets) return null;
+  const now = Date.now(), resetMs = new Date(x.resets).getTime();
+  if (!Number.isFinite(resetMs) || resetMs <= now) return null;
+  const pct = limitPct(x);
+  if (pct >= 100) return "已達上限";
+  if (pct <= 0) return null;
+  const atMs = x.at ? new Date(x.at).getTime() : NaN;
+  const ref = Number.isFinite(atMs) && atMs <= now ? atMs : now;
+  const left = (resetMs - ref) / 3600000, used = wh - left;
+  const minUsed = Math.max(0.25, wh * 0.02);
+  if (left <= 0 || used < minUsed) return null;
+  if (pct / used * wh < 100) return null;
+  const depleteAtMs = ref + (used * (100 - pct) / pct) * 3600000;
+  if (depleteAtMs >= resetMs) return null;
+  const mins = Math.round((depleteAtMs - now) / 60000);
+  if (mins < 1) return "即將用完";
+  if (mins < 60) return "約 " + mins + " 分用完";
+  if (mins < 1440) return "約 " + formatLeftMins(mins) + "用完";
+  let days = Math.floor(mins / 1440), hrs = Math.round((mins % 1440) / 60);
+  if (hrs === 24) { days++; hrs = 0; }
+  return "約 " + days + " 天" + (hrs ? " " + hrs + " 小時" : "") + "用完";
+}
+function hottestPace(limits) {
+  let best = null;
+  for (const x of limits || []) {
+    const wh = windowHours(x.label), p = pace(x, wh);
+    if (p !== null && p >= 100 && (!best || p > best.pace)) {
+      best = { x, pace: p, deplete: depleteText(x, wh) };
+    }
+  }
+  return best;
+}
 
 function limitsLayout(w, d, family, u) {
   const cw = contentWidth(family), main = u.main || [], extra = u.extra || [], otherPools = u.otherPools || [];
+  const cacheMins = limitCacheMins(main.concat(extra, ...otherPools.map(p => p.limits || [])), d);
   if (family === "small") {
-    header(w, d, u.smallTitle, u.color);
+    header(w, d, u.smallTitle, u.color, { cacheMins });
     let rs;
     if (u.poolName) {
       w.addSpacer(2);
@@ -618,8 +682,7 @@ function limitsLayout(w, d, family, u) {
     if (otherPools.length) {
       const lead = main.find(x => x.resets) || main[0];
       if (lead) label(w, lead.label + "：" + limitResetShort(lead), 9, C.dim);
-      const shortLbl = l => l === "5 小時" ? "5h" : l === "每週" ? "週" : l;
-      const parts = (otherPools[0].limits || []).slice(0, 2).map(x => shortLbl(x.label) + " " + limitPct(x) + "%");
+      const parts = (otherPools[0].limits || []).slice(0, 2).map(x => shortWindowLabel(x.label) + " " + limitPct(x) + "%");
       const more = otherPools.length > 1 ? " +" + (otherPools.length - 1) : "";
       if (parts.length) label(w, (otherPools[0].models || otherPools[0].name) + "：" + parts.join("・") + more, 9, C.dim);
     } else {
@@ -628,7 +691,7 @@ function limitsLayout(w, d, family, u) {
     }
     return;
   }
-  header(w, d, u.title, u.color);
+  header(w, d, u.title, u.color, { cacheMins });
   const half = Math.floor((cw - 8) / 2);
   let size;
   if (BIG) {
@@ -681,7 +744,10 @@ function limitsLayout(w, d, family, u) {
   w.addSpacer(otherPools.length ? 12 : 18);
   const paces = main.slice(0, 2).map(x => [x, pace(x, windowHours(x.label))]).filter(([, p]) => p !== null);
   if (paces.length) {
-    tiles(w, paces.map(([x, p]) => [x.label + "照這速度", "約 " + p + "%", p >= 100 ? "會在重置前用完" : "重置時會用到", limitColor(p)]), cw, 20);
+    tiles(w, paces.map(([x, p]) => {
+      const dep = p >= 100 ? depleteText(x, windowHours(x.label)) : null;
+      return [x.label + "照這速度", "約 " + p + "%", dep || (p >= 100 ? "會在重置前用完" : "重置時會用到"), limitColor(p)];
+    }), cw, 20);
     w.addSpacer(otherPools.length ? 12 : 16);
   }
   extra.forEach((x, i) => { if (i) w.addSpacer(6); limitRow(w, x, cw); });
@@ -809,7 +875,12 @@ function othersPage(w, d, family) {
       r.centerAlignContent();
       const n = r.addStack();
       n.size = new Size(nw, 0);
+      n.centerAlignContent();
       if (pool.models) n.addSpacer(4);
+      if (limitCacheMins(pool.limits, d) > 0) {
+        label(n, "舊", 8, C.warn, "bold");
+        n.addSpacer(2);
+      }
       label(n, pool.models || pool.name, 10, C.text, "bold");
       n.addSpacer();
       if (!pool.limits.length) return label(r, "沒讀到額度", 9, C.dim);
@@ -832,9 +903,18 @@ function othersPage(w, d, family) {
       const t = r.addStack();
       t.size = new Size(tw, 0);
       t.layoutVertically();
-      label(t, pool.name, 11, C.text, "bold");
+      const cm = limitCacheMins(pool.limits, d);
       const sub = [pool.models, pool.plan].filter(Boolean).join(" ");
-      if (sub) label(t, sub, 8, C.dim);
+      if (cm > 0 && !sub) {
+        const nh = t.addStack();
+        nh.centerAlignContent();
+        label(nh, pool.name, 11, C.text, "bold");
+        nh.addSpacer(3);
+        label(nh, "快取", 8, C.warn, "bold");
+      } else {
+        label(t, pool.name, 11, C.text, "bold");
+        if (sub) label(t, cm > 0 ? sub + "・快取" : sub, 8, cm > 0 ? C.warn : C.dim);
+      }
       if (!pool.limits.length) return label(r, "這次沒讀到額度", 9, C.dim);
       windows(pool).forEach((x, j) => {
         if (j) r.addSpacer(12);
@@ -847,6 +927,8 @@ function othersPage(w, d, family) {
         top.centerAlignContent();
         label(top, x.label + " ", 9, C.dim);
         label(top, p + "%", 11, limitColor(p), "bold");
+        const pv = pace(x, windowHours(x.label));
+        if (pv !== null && pv >= 100) label(top, "↑", 9, C.bad, "bold");
         top.addSpacer();
         label(top, poolReset(x), 8, C.dim);
         c.addSpacer(2);
@@ -858,7 +940,22 @@ function othersPage(w, d, family) {
     header(w, d, "各家方案額度");
     pools.forEach((pool, i) => {
       if (i) w.addSpacer(); else w.addSpacer(10);
-      label(w, pool.name + (pool.models ? "・" + pool.models : "") + (pool.plan ? " " + pool.plan : ""), 13, C.text, "bold");
+      const ph = w.addStack();
+      ph.centerAlignContent();
+      label(ph, pool.name + (pool.models ? "・" + pool.models : "") + (pool.plan ? " " + pool.plan : ""), 13, C.text, "bold");
+      const cm = limitCacheMins(pool.limits, d);
+      const hot = hottestPace(pool.limits);
+      if (hot || cm) {
+        ph.addSpacer();
+        if (hot) {
+          const txt = cm
+            ? "⚠ " + shortWindowLabel(hot.x.label) + " " + hot.pace + "%"
+            : "⚠ " + shortWindowLabel(hot.x.label) + "・" + (hot.deplete || "約 " + hot.pace + "%");
+          label(ph, txt, 10, C.bad, "bold");
+        }
+        if (hot && cm) ph.addSpacer(4);
+        if (cm) label(ph, "快取 " + formatAgeMins(cm, !!hot), 10, C.warn);
+      }
       if (!pool.limits.length) return label(w, "這次沒讀到額度", 11, C.dim);
       pool.limits.forEach(x => { w.addSpacer(4); poolRow(w, x, cw); });
     });
@@ -869,7 +966,21 @@ function othersPage(w, d, family) {
   }
   w.addSpacer();
   if (family !== "small") return;
-  // Small: when the fullest limit frees up again, the question the table leaves open.
+  // Small: highlight urgent pace overrun or cached pool age, else when the fullest limit frees up.
+  let bestHot = null;
+  for (const pool of pools) {
+    const hot = hottestPace(pool.limits);
+    if (hot && (!bestHot || hot.pace > bestHot.pace)) bestHot = { pool, ...hot };
+  }
+  const maxCache = Math.max(0, ...pools.map(p => limitCacheMins(p.limits, d)));
+  if (bestHot) {
+    label(w, "⚠ " + (bestHot.pool.models || bestHot.pool.name) + " " + shortWindowLabel(bestHot.x.label) + "・" + (bestHot.deplete || "約 " + bestHot.pace + "%"), 9, C.bad);
+    return;
+  }
+  if (maxCache > 0) {
+    label(w, "部分額度為 " + formatAgeMins(maxCache) + "快取", 9, C.warn);
+    return;
+  }
   let top = null;
   pools.forEach(pool => pool.limits.forEach(x => { if (limitPct(x) > (top ? limitPct(top.x) : 0)) top = { pool, x }; }));
   if (top) label(w, "最滿 " + (top.pool.models || top.pool.name) + " " + top.x.label + "・" + poolReset(top.x), 9, C.dim);
@@ -1182,6 +1293,7 @@ async function sideEffects(d) {
   if (!d || !memoLoad.ok) return;
   const now = Date.now();
   MEMO.highForMap = MEMO.highForMap || {};
+  MEMO.weeklyHighForMap = MEMO.weeklyHighForMap || {};
   MEMO.reminderForMap = MEMO.reminderForMap || {};
   MEMO.eventForMap = MEMO.eventForMap || {};
   if (MEMO.highFor && !MEMO.highForMap.claude) MEMO.highForMap.claude = MEMO.highFor;
@@ -1201,16 +1313,26 @@ async function sideEffects(d) {
         } else await Notification.removePending([id]);
       } catch (e) { console.log("排定重置通知失敗：" + e); }
     }
-    // 2. High use: once per 5-hour window per provider pool (daily cap when resets is missing).
+    // 2. High use: once per 5-hour and weekly window per provider pool (daily cap when resets is missing).
+    const highBody = x => {
+      const dep = depleteText(x, windowHours(x.label));
+      return [resetText(x, false) || "已達門檻", dep ? "照目前速度" + dep : ""].filter(Boolean).join("；") + "。";
+    };
     const key = five && (five.resets || "day:" + (five.at ? String(five.at).slice(0, 10) : localDay(now)));
     if (SETTINGS.notifyHigh && five && key && limitPct(five) >= SETTINGS.highAt && MEMO.highForMap[pool.id] !== key) {
       try {
-        await notify(pool.id + "-high", pool.label + " 5 小時額度用了 " + limitPct(five) + "%", (resetText(five, false) || "已達門檻") + "。", {});
+        await notify(pool.id + "-high", pool.label + " 5 小時額度用了 " + limitPct(five) + "%", highBody(five), {});
         MEMO.highForMap[pool.id] = key;
       } catch (e) { console.log("高用量通知失敗：" + e); }
     }
-    // 3. Reminders and calendar (asks for permission the first time; turn on in the settings page).
     const wkey = week && (week.resets || "day:" + (week.at ? String(week.at).slice(0, 10) : localDay(now)));
+    if (SETTINGS.notifyWeeklyHigh && week && wkey && limitPct(week) >= SETTINGS.highAt && MEMO.weeklyHighForMap[pool.id] !== wkey) {
+      try {
+        await notify(pool.id + "-high-week", pool.label + " 每週額度用了 " + limitPct(week) + "%", highBody(week), {});
+        MEMO.weeklyHighForMap[pool.id] = wkey;
+      } catch (e) { console.log("每週高用量通知失敗：" + e); }
+    }
+    // 3. Reminders and calendar (asks for permission the first time; turn on in the settings page).
     if (SETTINGS.weeklyReminder && week && wkey && limitPct(week) >= SETTINGS.highAt && MEMO.reminderForMap[pool.id] !== wkey) {
       try {
         const r = new Reminder();
@@ -1349,6 +1471,7 @@ async function settingsPage(data) {
     header("通知");
     toggle("notifyReset", "額度重置時通知", "各家 5 小時與每週額度回滿的那一刻（事先排好，時間準）");
     toggle("notifyHigh", "5 小時額度用到 " + SETTINGS.highAt + "% 時通知", "各家每個 5 小時區段最多一次");
+    toggle("notifyWeeklyHigh", "每週額度用到 " + SETTINGS.highAt + "% 時通知", "各家每週最多一次，附重置時間與耗盡推估");
     action("　門檻：" + SETTINGS.highAt + "%（點一下切換 70／80／90）", null, () => {
       SETTINGS.highAt = SETTINGS.highAt >= 90 ? 70 : SETTINGS.highAt + 10; save(); });
     // iOS usually shows no banner for an app that is open in front, so the test fires 5 s later:

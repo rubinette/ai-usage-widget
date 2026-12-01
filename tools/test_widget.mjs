@@ -669,6 +669,92 @@ test("poolRow right-aligns 5 小時 and 每週 window labels", async () => {
   }
 });
 
+test("per-provider cache staleness marks only stale pools while preserving fresh ones", async () => {
+  const nowMs = Date.parse("2026-11-27T01:25:00+08:00");
+  const d = clone(SAMPLE);
+  d.generated = "2026-11-27T01:23:00+08:00"; // 2 min ago (file is fresh)
+  d.limits.forEach(x => { x.at = "2026-11-27T01:23+08:00"; });
+  d.others[0].limits.forEach(x => { x.at = "2026-11-27T00:58+08:00"; }); // 25 min older than generated -> 27 min total
+  d.others[1].limits.forEach(x => { x.at = "2026-11-27T01:23+08:00"; });
+  d.others[2].limits.forEach(x => { x.at = "2026-11-27T01:23+08:00"; });
+
+  const codexMed = await runWidget({ data: d, scriptName: "AI Token 用量・Codex 額度", widgetFamily: "medium", nowMs });
+  assert.ok(collectTexts(codexMed.events.widget).includes("快取 27 分前"));
+
+  const codexSmall = await runWidget({ data: d, scriptName: "AI Token 用量・Codex 額度", widgetFamily: "small", nowMs });
+  assert.ok(collectTexts(codexSmall.events.widget).includes("快取"));
+
+  const claudeMed = await runWidget({ data: d, scriptName: "AI Token 用量・Claude 額度", widgetFamily: "medium", nowMs });
+  const claudeTexts = collectTexts(claudeMed.events.widget);
+  assert.ok(claudeTexts.includes("2 分鐘前"), claudeTexts);
+  assert.ok(!claudeTexts.some(t => t.includes("快取")), claudeTexts);
+
+  const plansLarge = await runWidget({ data: d, scriptName: "AI Token 用量", widgetFamily: "large", nowMs });
+  const plansLargeTexts = collectTexts(plansLarge.events.widget);
+  assert.ok(plansLargeTexts.some(t => t.includes("快取 27m") || t.includes("快取 27 分前")), plansLargeTexts);
+
+  const plansMed = await runWidget({ data: d, scriptName: "AI Token 用量", widgetFamily: "medium", nowMs });
+  assert.ok(collectTexts(plansMed.events.widget).includes("Plus・快取"));
+
+  const plansSmall = await runWidget({ data: d, scriptName: "AI Token 用量", widgetFamily: "small", nowMs });
+  assert.ok(collectTexts(plansSmall.events.widget).includes("舊"));
+});
+
+test("burn-rate depletion formatting and overrun warnings appear across 各家 and 額度 pages", async () => {
+  const nowMs = Date.parse("2026-11-27T01:25:00+08:00");
+  // ChatGPT weekly in SAMPLE projects 153% -> ~1天22小時用完
+  const codexLarge = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量・Codex 額度", widgetFamily: "large", nowMs });
+  assert.ok(collectTexts(codexLarge.events.widget).includes("約 1 天 22 小時用完"));
+
+  const plansLarge = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量", widgetFamily: "large", nowMs });
+  assert.ok(collectTexts(plansLarge.events.widget).includes("⚠ 週・約 1 天 22 小時用完"));
+
+  const plansMed = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量", widgetFamily: "medium", nowMs });
+  assert.ok(collectTexts(plansMed.events.widget).includes("↑"));
+
+  const plansSmall = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量", widgetFamily: "small", nowMs });
+  assert.ok(collectTexts(plansSmall.events.widget).includes("⚠ ChatGPT 週・約 1 天 22 小時用完"));
+
+  // Check short depletion thresholds (<1m, <60m, 100%)
+  const dShort = clone(SAMPLE);
+  dShort.others = [];
+  dShort.limits = [
+    { label: "5 小時", percent: 99, resets: "2026-11-27T03:55:00+08:00", at: "2026-11-27T01:25:00+08:00" }, // left=2.5h, used=2.5h, deplete=2.5*1/99 h = 1.5m -> 約 2 分用完
+    { label: "每週", percent: 100, resets: "2026-11-29T06:21:15+08:00", at: "2026-11-27T01:25:00+08:00" },
+  ];
+  const shortRes = await runWidget({ data: dShort, scriptName: "AI Token 用量・Claude 額度", widgetFamily: "large", nowMs });
+  const shortTexts = collectTexts(shortRes.events.widget);
+  assert.ok(shortTexts.includes("約 2 分用完"), shortTexts);
+  assert.ok(shortTexts.includes("已達上限"), shortTexts);
+
+  dShort.limits[0].percent = 99;
+  dShort.limits[0].resets = "2026-11-27T05:55:00+08:00"; // used=0.5h, deplete in 0.5/99 h = 18s -> 即將用完
+  const immedRes = await runWidget({ data: dShort, scriptName: "AI Token 用量・Claude 額度", widgetFamily: "large", nowMs });
+  assert.ok(collectTexts(immedRes.events.widget).includes("即將用完"));
+});
+
+test("weekly high-use notifications fire once with depletion estimate and respect toggle", async () => {
+  const settings = {
+    notifyReset: false, notifyHigh: true, notifyWeeklyHigh: true, highAt: 30,
+    weeklyReminder: false, calendarReset: false, checkUpdates: false,
+  };
+  const first = await runWidget({ data: SAMPLE, settings });
+  const weeklyNotifs = first.events.notifications.filter(n => n.identifier.endsWith("-high-week"));
+  assert.deepEqual(weeklyNotifs.map(n => n.identifier).sort(), ["chatgpt-high-week", "claude-high-week"]);
+  const gptNotif = weeklyNotifs.find(n => n.identifier === "chatgpt-high-week");
+  assert.ok(gptNotif.title.includes("每週額度用了 58%"), gptNotif.title);
+  assert.ok(gptNotif.body.includes("照目前速度約 1 天 22 小時用完"), gptNotif.body);
+
+  const second = await runWidget({ data: SAMPLE, settings, memo: first.memo });
+  assert.equal(second.events.notifications.filter(n => n.identifier.endsWith("-high-week")).length, 0);
+
+  const disabled = await runWidget({
+    data: SAMPLE,
+    settings: { ...settings, notifyWeeklyHigh: false },
+  });
+  assert.equal(disabled.events.notifications.filter(n => n.identifier.endsWith("-high-week")).length, 0);
+});
+
 let passed = 0;
 for (const t of tests) {
   try {

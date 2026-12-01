@@ -151,7 +151,17 @@ function shrink(root) {
 }
 
 const src = await (await fetch("w.js?" + Date.now())).text();
-const data = await (await fetch(new URLSearchParams(location.search).get("data") || "ai-usage.json")).text();
+let data = await (await fetch(new URLSearchParams(location.search).get("data") || "ai-usage.json")).text();
+if (Q.get("cache_stale")) {
+  const obj = JSON.parse(data);
+  const shiftAt = x => {
+    const ms = Date.parse(x.at || obj.generated);
+    if (Number.isFinite(ms)) x.at = new Date(ms - 25 * 60000).toISOString();
+  };
+  (obj.limits || []).forEach(shiftAt);
+  (obj.others || []).forEach(o => (o.limits || []).forEach(shiftAt));
+  data = JSON.stringify(obj);
+}
 window.FileManager = { iCloud: () => ({ documentsDirectory: () => "/d", joinPath: (a, b) => a + "/" + b, fileExists: () => true,
     downloadFileFromiCloud: async () => {},
     // &theme=night|warm&transparent=1&dark=1 previews the settings; anything else reads the usage data.

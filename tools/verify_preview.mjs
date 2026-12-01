@@ -165,7 +165,7 @@ try {
     await runCheck(`LOCK fixed ${screen}`, `?data=sample.json&lock=1&screen=${screen}`, 12);
   }
   for (const screen of ["320x568", "402x874"]) {
-    for (const extra of ["dark=1", "theme=warm", "theme=night", "theme=warm&dark=1", "transparent=1", "theme=night&transparent=1", "theme=warm&transparent=1"]) {
+    for (const extra of ["dark=1", "theme=warm", "theme=night", "theme=warm&dark=1", "transparent=1", "theme=night&transparent=1", "theme=warm&transparent=1", "cache_stale=1"]) {
       await runCheck(`HOME fixed ${screen} (${extra})`, `?data=sample.json&screen=${screen}&${extra}`, 27);
     }
   }
