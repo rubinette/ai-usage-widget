@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Go vet and race tests
+        run: cd mac && go vet ./... && go test -race -count=1 ./...
+      - name: Check universal binary parity
+        run: bash mac/build.sh --check
+      - name: Check Scriptable JS syntax
+        run: node --check --input-type=module < "ios/AI Token 用量.js"
+      - name: Run widget behavior tests
+        run: node tools/test_widget.mjs
+      - name: Run cross-file contract and shell lifecycle checks
+        run: node tools/check_contracts.mjs
+      - name: Run headless Chrome layout preview checks
+        run: |
+          if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+            node tools/verify_preview.mjs
+          else
+            echo "Google Chrome not installed; skipping headless preview check."
+          fi

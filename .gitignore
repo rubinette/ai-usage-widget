@@ -6,3 +6,4 @@ mac/api-prices.json
 mac/api-prices.json.tmp
 mac/gemini-prices.json
 mac/gemini-prices.json.tmp
+.audit/*.todo.md

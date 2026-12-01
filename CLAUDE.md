@@ -160,7 +160,10 @@ bash mac/build.sh --check                                            # commit �
 node --check --input-type=module < "ios/AI Token 用量.js"             # JS 語法檢查（腳本用 top-level await）
 node tools/test_widget.mjs                                           # 無需 iPhone 的小工具行為測試（路由、鎖定畫面、Siri、通知、主題重置）
 node tools/verify_preview.mjs                                        # 無頭 Chrome 版面溢出檢查（淺色／深色／主題／鎖定畫面，加 --shots 重截鎖定畫面圖）
+node tools/check_contracts.mjs                                       # 跨檔契約檢查（VERSION、頁面清單、手機寬度、CLI 路徑、Shell 語法與隔離生命週期）
 ```
+
+`.github/workflows/ci.yml` 會在 `push main` 與 PR 時於 `macos-latest` 自動執行上述檢查。
 
 改 Go 一定要重編並把 `mac/ai-usage-widget` 一起 commit：install.sh 只複製這個檔案，不會編譯。
 `build.sh` 固定 Go 版本（`GOTOOLCHAIN=go1.27.1`），同一份原始碼在任何一台 Mac 都編出相同的檔案，所以 `--check` 才有意義。
