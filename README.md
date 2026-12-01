@@ -240,6 +240,7 @@ ai-usage-widget status             # 各家額度進度條、重置倒數、速�
 ai-usage-widget status --compact   # 單行摘要，適合 tmux 或 shell 提示列
 ai-usage-widget status --json      # 輸出結構化 JSON（含即時有效百分比、速度推估與合計費用）
 ai-usage-widget status -p claude   # 只看指定工具（claude／codex／antigravity）
+ai-usage-widget status -w          # 每 5 秒自動刷新畫面（可用 -w 10 指定秒數）
 ```
 
 可選傳入自訂 JSON 路徑，或設 `USAGE_WIDGET_DIR` 覆寫來源資料夾；`NO_COLOR=1` 可關閉 ANSI 色彩。

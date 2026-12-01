@@ -65,6 +65,10 @@ type agyRowCost struct {
 // exportAntigravity scans local Antigravity CLI transcripts and merges them with antigravity-daily.csv.
 // It returns nil when neither the agy CLI, the CLI brain directory, nor the ledger exists.
 func exportAntigravity(e env, claudePrices prices) (*antigravityUsage, error) {
+	return exportAntigravityWithCache(e, claudePrices, nil)
+}
+
+func exportAntigravityWithCache(e env, claudePrices prices, sc *scanCache) (*antigravityUsage, error) {
 	ledger := filepath.Join(e.state, "antigravity-daily.csv")
 	root := filepath.Join(e.home, agyBrainRel)
 	present := findCLI(e.home, "agy") != ""
@@ -99,7 +103,7 @@ func exportAntigravity(e env, claudePrices prices) (*antigravityUsage, error) {
 		if err != nil || !info.Mode().IsRegular() || info.ModTime().Before(since) {
 			continue
 		}
-		if err := scanAgyTranscript(p, since, seen, &rows, gp, claudePrices, rowCosts); err != nil {
+		if err := scanAgyTranscriptWithCache(p, info, since, seen, &rows, gp, claudePrices, rowCosts, sc); err != nil {
 			return nil, err
 		}
 	}
@@ -115,7 +119,74 @@ func exportAntigravity(e env, claudePrices prices) (*antigravityUsage, error) {
 	return summarizeAntigravity(e.now, &rows, rowCosts, gp, claudePrices), nil
 }
 
-func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, rows *ordered[rowKey, counts], gp, cp prices, rowCosts map[rowKey]*agyRowCost) error {
+func parseAgyLine(ln []byte) (cachedAgyReply, bool) {
+	if !bytes.Contains(ln, []byte(`"PLANNER_RESPONSE"`)) {
+		return cachedAgyReply{}, false
+	}
+	var rec agyEntry
+	if !decode(ln, &rec) || rec.Type != "PLANNER_RESPONSE" || rec.Status == "RUNNING" || rec.Status == "PENDING" {
+		return cachedAgyReply{}, false
+	}
+	in := max(int64(0), rec.InputTokens)
+	out := max(int64(0), rec.OutputTokens)
+	cr := max(int64(0), rec.CacheReadTokens)
+	if in+out+cr <= 0 {
+		return cachedAgyReply{}, false
+	}
+	t, ok := parseTime(rec.CreatedAt)
+	if !ok {
+		return cachedAgyReply{}, false
+	}
+	return cachedAgyReply{
+		Step:      rec.StepIndex,
+		CreatedAt: rec.CreatedAt,
+		TS:        t.UnixMicro(),
+		Model:     cmp.Or(rec.Model, "unknown"),
+		Input:     in,
+		Output:    out,
+		CacheRead: cr,
+	}, true
+}
+
+func applyAgyReply(ar cachedAgyReply, since time.Time, seen map[agyReplyKey]bool, rows *ordered[rowKey, counts], gp, cp prices, rowCosts map[rowKey]*agyRowCost) {
+	t := time.UnixMicro(ar.TS).In(time.Local)
+	if t.Before(since) {
+		return
+	}
+	key := agyReplyKey{ar.Step, ar.CreatedAt, ar.Model, ar.Input, ar.Output, ar.CacheRead}
+	if seen[key] {
+		return
+	}
+	seen[key] = true
+	k := rowKey{t.Format(dateLayout), ar.Model, "CLI"}
+	row := rows.at(k)
+	row[0] += ar.Input
+	row[1] += ar.Output
+	row[3] += ar.CacheRead
+	row[4]++
+	if norm, pr, ok := lookupAgyPrice(ar.Model, ar.Input+ar.CacheRead, gp, cp); ok {
+		c := (float64(ar.Input)*pr[0] + float64(ar.Output)*pr[4] + float64(ar.CacheRead)*pr[3]) / 1e6
+		cn := (float64(ar.Input+ar.CacheRead)*pr[0] + float64(ar.Output)*pr[4]) / 1e6
+		sc := rowCosts[k]
+		if sc == nil {
+			sc = &agyRowCost{norm: norm}
+			rowCosts[k] = sc
+		}
+		sc.tokens += ar.Input + ar.Output + ar.CacheRead
+		sc.cost += c
+		sc.costNoCache += cn
+	}
+}
+
+func scanAgyTranscriptWithCache(path string, info os.FileInfo, since time.Time, seen map[agyReplyKey]bool, rows *ordered[rowKey, counts], gp, cp prices, rowCosts map[rowKey]*agyRowCost, sc *scanCache) error {
+	size, mtime := info.Size(), info.ModTime().UnixNano()
+	if replies, ok := sc.getAgy(path, size, mtime); ok {
+		for _, ar := range replies {
+			applyAgyReply(ar, since, seen, rows, gp, cp, rowCosts)
+		}
+		return nil
+	}
+
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -126,44 +197,24 @@ func scanAgyTranscript(path string, since time.Time, seen map[agyReplyKey]bool, 
 	defer f.Close()
 
 	r := bufio.NewReaderSize(f, 1<<20)
+	var fileReplies []cachedAgyReply
+	fileSeen := map[agyReplyKey]bool{}
 	for {
 		ln, err := r.ReadBytes('\n')
-		if len(ln) > 0 && bytes.Contains(ln, []byte(`"PLANNER_RESPONSE"`)) {
-			var rec agyEntry
-			if decode(ln, &rec) && rec.Type == "PLANNER_RESPONSE" && rec.Status != "RUNNING" && rec.Status != "PENDING" {
-				in := max(int64(0), rec.InputTokens)
-				out := max(int64(0), rec.OutputTokens)
-				cr := max(int64(0), rec.CacheReadTokens)
-				if in+out+cr > 0 {
-					if t, ok := parseTime(rec.CreatedAt); ok && !t.Before(since) {
-						model := cmp.Or(rec.Model, "unknown")
-						key := agyReplyKey{rec.StepIndex, rec.CreatedAt, model, in, out, cr}
-						if !seen[key] {
-							seen[key] = true
-							k := rowKey{t.Format(dateLayout), model, "CLI"}
-							row := rows.at(k)
-							row[0] += in
-							row[1] += out
-							row[3] += cr
-							row[4]++
-							if norm, pr, ok := lookupAgyPrice(model, in+cr, gp, cp); ok {
-								c := (float64(in)*pr[0] + float64(out)*pr[4] + float64(cr)*pr[3]) / 1e6
-								cn := (float64(in+cr)*pr[0] + float64(out)*pr[4]) / 1e6
-								sc := rowCosts[k]
-								if sc == nil {
-									sc = &agyRowCost{norm: norm}
-									rowCosts[k] = sc
-								}
-								sc.tokens += in + out + cr
-								sc.cost += c
-								sc.costNoCache += cn
-							}
-						}
-					}
+		if len(ln) > 0 {
+			if ar, ok := parseAgyLine(ln); ok {
+				key := agyReplyKey{ar.Step, ar.CreatedAt, ar.Model, ar.Input, ar.Output, ar.CacheRead}
+				if !fileSeen[key] {
+					fileSeen[key] = true
+					fileReplies = append(fileReplies, ar)
 				}
 			}
 		}
 		if err == io.EOF {
+			sc.putAgy(path, size, mtime, fileReplies)
+			for _, ar := range fileReplies {
+				applyAgyReply(ar, since, seen, rows, gp, cp, rowCosts)
+			}
 			return nil
 		}
 		if err != nil {

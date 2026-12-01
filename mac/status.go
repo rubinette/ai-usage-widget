@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -92,6 +95,7 @@ func runStatus(args []string, now time.Time) int {
 
 func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 	var compact, asJSON bool
+	var watchSec int
 	var provider string
 	var positional []string
 	endFlags := false
@@ -111,11 +115,32 @@ func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 				provider = norm
 				continue
 			}
+			if val, ok := strings.CutPrefix(a, "--watch="); ok {
+				n, err := strconv.Atoi(val)
+				if err != nil || n <= 0 {
+					fmt.Fprintf(stderr, "status: invalid watch interval %q (want positive seconds)\n%s", val, usageText)
+					return 2
+				}
+				watchSec = n
+				continue
+			}
 			switch a {
 			case "-c", "--compact":
 				compact = true
 			case "--json":
 				asJSON = true
+			case "-w", "--watch":
+				watchSec = 5
+				if i+1 < len(args) {
+					if n, err := strconv.Atoi(args[i+1]); err == nil {
+						if n <= 0 {
+							fmt.Fprintf(stderr, "status: invalid watch interval %q (want positive seconds)\n%s", args[i+1], usageText)
+							return 2
+						}
+						watchSec = n
+						i++
+					}
+				}
 			case "-p", "--provider":
 				if i+1 >= len(args) {
 					fmt.Fprintf(stderr, "status: missing value for %s\n%s", a, usageText)
@@ -143,6 +168,10 @@ func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "status: cannot combine --compact and --json")
 		return 2
 	}
+	if watchSec > 0 && asJSON {
+		fmt.Fprintln(stderr, "status: cannot combine --watch and --json")
+		return 2
+	}
 	if len(positional) > 1 {
 		fmt.Fprint(stderr, usageText)
 		return 2
@@ -160,18 +189,37 @@ func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 		path = filepath.Join(resolveWidgetDir(home), "ai-usage.json")
 	}
 
-	b, err := os.ReadFile(path)
+	useColor := false
+	if f, ok := stdout.(*os.File); ok {
+		if fi, err := f.Stat(); err == nil && (fi.Mode()&os.ModeCharDevice) != 0 && os.Getenv("NO_COLOR") == "" {
+			useColor = true
+		}
+	}
+
+	if watchSec > 0 {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		ticker := time.NewTicker(time.Duration(watchSec) * time.Second)
+		defer ticker.Stop()
+		footer := ""
+		if !compact {
+			footer = fmt.Sprintf("每 %d 秒自動更新・按 Ctrl-C 結束", watchSec)
+			if useColor {
+				footer = "\x1b[2m" + footer + "\x1b[0m"
+			}
+		}
+		return watchLoop(ctx, now, ticker.C, func(t time.Time) (string, error) {
+			d, err := readStatusDoc(path)
+			if err != nil {
+				return "", err
+			}
+			return formatStatus(d, t, provider, compact, useColor), nil
+		}, stdout, stderr, useColor, footer)
+	}
+
+	d, err := readStatusDoc(path)
 	if err != nil {
-		fmt.Fprintf(stderr, "讀不到 %s：%v\n", path, err)
-		return 1
-	}
-	var d summary
-	if err := json.Unmarshal(b, &d); err != nil {
-		fmt.Fprintf(stderr, "無法解析 %s：%v\n", path, err)
-		return 1
-	}
-	if _, err := time.Parse(time.RFC3339, d.Generated); err != nil {
-		fmt.Fprintf(stderr, "無法解析 %s 的產生時間：%v\n", path, err)
+		fmt.Fprintln(stderr, err)
 		return 1
 	}
 
@@ -186,14 +234,54 @@ func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	useColor := false
-	if f, ok := stdout.(*os.File); ok {
-		if fi, err := f.Stat(); err == nil && (fi.Mode()&os.ModeCharDevice) != 0 && os.Getenv("NO_COLOR") == "" {
-			useColor = true
-		}
-	}
 	fmt.Fprint(stdout, formatStatus(d, now, provider, compact, useColor))
 	return 0
+}
+
+func readStatusDoc(path string) (summary, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return summary{}, fmt.Errorf("讀不到 %s：%w", path, err)
+	}
+	var d summary
+	if err := json.Unmarshal(b, &d); err != nil {
+		return summary{}, fmt.Errorf("無法解析 %s：%w", path, err)
+	}
+	if _, err := time.Parse(time.RFC3339, d.Generated); err != nil {
+		return summary{}, fmt.Errorf("無法解析 %s 的產生時間：%w", path, err)
+	}
+	return d, nil
+}
+
+func watchLoop(ctx context.Context, initial time.Time, tick <-chan time.Time, render func(time.Time) (string, error), out, errOut io.Writer, clear bool, footer string) int {
+	writeFrame := func(txt string) {
+		if clear {
+			fmt.Fprint(out, "\x1b[H\x1b[2J")
+		}
+		fmt.Fprint(out, txt)
+		if footer != "" {
+			fmt.Fprintln(out, footer)
+		}
+	}
+	txt, err := render(initial)
+	if err != nil {
+		fmt.Fprintln(errOut, err)
+		return 1
+	}
+	writeFrame(txt)
+	for {
+		select {
+		case <-ctx.Done():
+			return 0
+		case t := <-tick:
+			txt, err := render(t)
+			if err != nil {
+				fmt.Fprintln(errOut, err)
+				continue
+			}
+			writeFrame(txt)
+		}
+	}
 }
 
 func parseTimestamp(s string) (time.Time, bool) {
@@ -458,6 +546,37 @@ func buildStatusJSON(d summary, now time.Time, provider string) statusJSONReport
 	return rep
 }
 
+func isWideRune(r rune) bool {
+	return (r >= 0x1100 && r <= 0x115F) ||
+		(r >= 0x2E80 && r <= 0x9FFF) ||
+		(r >= 0xAC00 && r <= 0xD7A3) ||
+		(r >= 0xF900 && r <= 0xFAFF) ||
+		(r >= 0xFE10 && r <= 0xFE6F) ||
+		(r >= 0xFF00 && r <= 0xFF60) ||
+		(r >= 0xFFE0 && r <= 0xFFE6) ||
+		(r >= 0x20000 && r <= 0x3FFFD)
+}
+
+func displayWidth(s string) int {
+	w := 0
+	for _, r := range s {
+		if isWideRune(r) {
+			w += 2
+		} else {
+			w++
+		}
+	}
+	return w
+}
+
+func padRight(s string, width int) string {
+	pad := width - displayWidth(s)
+	if pad <= 0 {
+		return s
+	}
+	return s + strings.Repeat(" ", pad)
+}
+
 func formatStatus(d summary, now time.Time, provider string, compact, useColor bool) string {
 	paint := func(code, s string) string {
 		if !useColor || code == "" {
@@ -532,7 +651,7 @@ func formatStatus(d summary, now time.Time, provider string, compact, useColor b
 		poolCount++
 		title := statusPoolHeading(p)
 		if len(p.Limits) == 0 {
-			fmt.Fprintf(&b, "  %-24s %s\n", title, paint("2", "這次沒讀到額度"))
+			fmt.Fprintf(&b, "  %s %s\n", padRight(title, 24), paint("2", "這次沒讀到額度"))
 			continue
 		}
 		for i, x := range p.Limits {
@@ -543,7 +662,7 @@ func formatStatus(d summary, now time.Time, provider string, compact, useColor b
 			pct := effectiveLimitPct(x, now)
 			bar := paint(pctCode(pct), progressBar(pct, 10))
 			pctStr := paint(pctCode(pct), fmt.Sprintf("%3d%%", pct))
-			line := fmt.Sprintf("  %-24s %-8s %s %s  %s", nameCol, x.Label, pctStr, bar, paint("2", formatReset(x, now)))
+			line := fmt.Sprintf("  %s %s %s %s  %s", padRight(nameCol, 24), padRight(x.Label, 11), pctStr, bar, paint("2", formatReset(x, now)))
 			if pace, ok := pacePercent(x, now); ok && pace >= 100 {
 				line += "  " + paint("31", fmt.Sprintf("⚠ 照這速度約 %d%%", pace))
 			}
@@ -556,19 +675,22 @@ func formatStatus(d summary, now time.Time, provider string, compact, useColor b
 
 	b.WriteString("\n" + paint("1", "用量與估價（近 30 天）") + "\n")
 	if provider == "" || provider == "claude" {
-		fmt.Fprintf(&b, "  %-14s %-10s（實際 %s）  今天 %-9s  累計 %-9s  連續 %d 天  估價 $%.0f（省 $%.0f）\n",
-			"Claude", largeCount(float64(d.Last30.Total)), largeCount(float64(d.Last30.Actual)),
-			largeCount(float64(d.Today.Total)), largeCount(float64(d.Lifetime)), d.Streak,
+		col30 := fmt.Sprintf("%s（實際 %s）", largeCount(float64(d.Last30.Total)), largeCount(float64(d.Last30.Actual)))
+		colDay := fmt.Sprintf("今天 %s", largeCount(float64(d.Today.Total)))
+		colLife := fmt.Sprintf("累計 %s", largeCount(float64(d.Lifetime)))
+		colStreak := fmt.Sprintf("連續 %d 天", d.Streak)
+		fmt.Fprintf(&b, "  %s %s %s %s %s 估價 $%.0f（省 $%.0f）\n",
+			padRight("Claude", 13), padRight(col30, 25), padRight(colDay, 16), padRight(colLife, 15), padRight(colStreak, 12),
 			d.CostUSD, max(0.0, d.CostNoCacheUSD-d.CostUSD))
 	}
 
 	if provider == "" || provider == "codex" {
 		if d.Codex == nil {
 			if provider == "codex" {
-				fmt.Fprintf(&b, "  %-14s %s\n", "Codex", paint("2", "還沒有每日紀錄"))
+				fmt.Fprintf(&b, "  %s %s\n", padRight("Codex", 13), paint("2", "還沒有每日紀錄"))
 			}
 		} else if len(d.Codex.Daily) == 0 {
-			fmt.Fprintf(&b, "  %-14s %s\n", "Codex", paint("2", "還沒有每日紀錄"))
+			fmt.Fprintf(&b, "  %s %s\n", padRight("Codex", 13), paint("2", "還沒有每日紀錄"))
 		} else {
 			var last30 float64
 			n := len(d.Codex.Daily)
@@ -593,30 +715,37 @@ func formatStatus(d summary, now time.Time, provider string, compact, useColor b
 			if d.Codex.Streak != nil {
 				streak = fmt.Sprintf("%d 天", *d.Codex.Streak)
 			}
-			fmt.Fprintf(&b, "  %-14s %-10s  %s %-9s  累計 %-9s  連續 %s\n",
-				"Codex", largeCount(last30), dayLabel, largeCount(lastTok), life, streak)
+			col30 := largeCount(last30)
+			colDay := fmt.Sprintf("%s %s", dayLabel, largeCount(lastTok))
+			colLife := fmt.Sprintf("累計 %s", life)
+			colStreak := fmt.Sprintf("連續 %s", streak)
+			fmt.Fprintf(&b, "  %s %s %s %s %s\n",
+				padRight("Codex", 13), padRight(col30, 25), padRight(colDay, 16), padRight(colLife, 15), colStreak)
 		}
 	}
 
 	if provider == "" || provider == "antigravity" {
 		if d.Antigravity == nil {
 			if provider == "antigravity" {
-				fmt.Fprintf(&b, "  %-14s %s\n", "Antigravity", paint("2", "還沒有本機紀錄"))
+				fmt.Fprintf(&b, "  %s %s\n", padRight("Antigravity", 13), paint("2", "還沒有本機紀錄"))
 			}
 		} else if len(d.Antigravity.Daily) == 0 {
-			fmt.Fprintf(&b, "  %-14s %s\n", "Antigravity", paint("2", "還沒有本機紀錄"))
+			fmt.Fprintf(&b, "  %s %s\n", padRight("Antigravity", 13), paint("2", "還沒有本機紀錄"))
 		} else {
-			fmt.Fprintf(&b, "  %-14s %-10s（實際 %s）  今天 %-9s  累計 %-9s  連續 %d 天  估價 $%.0f（省 $%.0f）\n",
-				"Antigravity", largeCount(float64(d.Antigravity.Last30.Total)), largeCount(float64(d.Antigravity.Last30.Actual)),
-				largeCount(float64(d.Antigravity.Today.Total)), largeCount(float64(d.Antigravity.Lifetime)),
-				d.Antigravity.Streak, d.Antigravity.CostUSD, max(0.0, d.Antigravity.CostNoCacheUSD-d.Antigravity.CostUSD))
+			col30 := fmt.Sprintf("%s（實際 %s）", largeCount(float64(d.Antigravity.Last30.Total)), largeCount(float64(d.Antigravity.Last30.Actual)))
+			colDay := fmt.Sprintf("今天 %s", largeCount(float64(d.Antigravity.Today.Total)))
+			colLife := fmt.Sprintf("累計 %s", largeCount(float64(d.Antigravity.Lifetime)))
+			colStreak := fmt.Sprintf("連續 %d 天", d.Antigravity.Streak)
+			fmt.Fprintf(&b, "  %s %s %s %s %s 估價 $%.0f（省 $%.0f）\n",
+				padRight("Antigravity", 13), padRight(col30, 25), padRight(colDay, 16), padRight(colLife, 15), padRight(colStreak, 12),
+				d.Antigravity.CostUSD, max(0.0, d.Antigravity.CostNoCacheUSD-d.Antigravity.CostUSD))
 		}
 	}
 
 	if provider == "" && d.Antigravity != nil && len(d.Antigravity.Daily) > 0 {
 		totalCost := d.CostUSD + d.Antigravity.CostUSD
 		totalSaved := max(0.0, d.CostNoCacheUSD-d.CostUSD) + max(0.0, d.Antigravity.CostNoCacheUSD-d.Antigravity.CostUSD)
-		fmt.Fprintf(&b, "  %-14s 近 30 天估價 $%.0f（省 $%.0f）\n", "合計", totalCost, totalSaved)
+		fmt.Fprintf(&b, "  %s 近 30 天估價 $%.0f（省 $%.0f）\n", padRight("合計", 13), totalCost, totalSaved)
 	}
 
 	return b.String()

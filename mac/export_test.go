@@ -351,3 +351,45 @@ func TestClaudeLast30CostLedgerFallback(t *testing.T) {
 		t.Fatalf("after cleanup Costs.Daily[28] = %+v, want [2026-11-29 11.1]", after.Costs.Daily[28])
 	}
 }
+
+func TestTrimLogFile(t *testing.T) {
+	dir := t.TempDir()
+
+	// Missing file is left absent.
+	missing := filepath.Join(dir, "missing.log")
+	trimLogFile(missing, 100, 50)
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("expected missing log not to be created, got err=%v", err)
+	}
+
+	// Under-limit file is left untouched.
+	small := filepath.Join(dir, "small.log")
+	if err := os.WriteFile(small, []byte("line1\nline2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trimLogFile(small, 100, 50)
+	if got := string(read(t, small)); got != "line1\nline2\n" {
+		t.Fatalf("small log changed: %q", got)
+	}
+
+	// Over-limit file keeps newest complete lines within keepBytes.
+	large := filepath.Join(dir, "large.log")
+	var b strings.Builder
+	for i := 0; i < 40; i++ {
+		fmt.Fprintf(&b, "entry-%02d: payload line\n", i)
+	}
+	if err := os.WriteFile(large, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trimLogFile(large, 200, 120)
+	trimmed := string(read(t, large))
+	if len(trimmed) == 0 || len(trimmed) > 120 {
+		t.Fatalf("trimmed len = %d, want 1..120", len(trimmed))
+	}
+	if !strings.HasPrefix(trimmed, "entry-") {
+		t.Fatalf("trimmed log did not align on line boundary: %q", trimmed)
+	}
+	if !strings.HasSuffix(trimmed, "entry-39: payload line\n") {
+		t.Fatalf("trimmed log lost newest entry: %q", trimmed)
+	}
+}

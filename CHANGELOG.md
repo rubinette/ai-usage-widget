@@ -1,5 +1,12 @@
 # 更新紀錄
 
+## 2026.12.1.1（Mac 端掃描快取與終端機最佳化）
+
+- **逐字稿增量掃描快取（`mac/scancache.go`、`mac/export.go`、`mac/antigravity.go`）**：在執行檔旁以 `scan-cache.gob` 依 `(path, size, mtime)` 快取每個 Claude 與 Antigravity 逐字稿檔案的已解析回覆；未變動的歷史對話檔直接重播快取、不重讀磁碟與 JSON，仍完整執行跨檔去重（含 `/fork`）、90／30 天視窗過濾與單則回覆長提示計價，沒有變動時不重寫快取檔，檔案刪除或毀損時自動清理／重建。
+- **`export.log` 自動限流（`mac/export.go`）**：每次 `export` 開始時若執行檔旁的 `export.log` 超過 256 KB，原地保留最新 128 KB 的完整行尾，避免長期背景執行無限膨脹。
+- **終端機 `status` 中文對齊與 `--watch` 自動刷新（`mac/status.go`、`mac/main.go`）**：加入東亞全形字元顯示寬度計算（`displayWidth`／`padRight`），讓「方案額度」標籤及「用量與估價」各欄（「Claude」「Codex」「Antigravity」「合計」）在終端機整齊對齊；新增 `-w`／`--watch [SEC]`（預設 5 秒，支援 `Ctrl-C` 結束）。
+- **實測效能與驗證**：在 10 核心 Mac（`load averages: 1.67 1.70 1.72`）針對本機真實唯讀逐字稿（Claude 274 檔＋Antigravity 24 檔，約 1.05 GB、19,374 則回覆）交替實測 5 輪冷／暖掃描：冷掃描中位數 `804.4 ms`（範圍 `801.3..806.6 ms`），暖掃描命中率 274／24 全部命中、中位數 `9.0 ms`（範圍 `8.9..9.4 ms`、快取檔 `2,201,194` bytes），掃描階段加速 `89.3x` 且每輪回覆數、Claude 費用與 Antigravity 用量完全一致（冷掃描受限於單執行緒讀取與 JSON 解碼 1.05 GB；暖掃描受限於 `gob` 解碼與 298 個 `stat`）。`cd mac && go test -race -count=1 ./...`（含 `TestScanCacheParityAndInvalidation`、`TestTrimLogFile`、`TestDisplayWidthAndAlignment`、`TestRunStatusWatch` 與既有 golden test 零差異）、`bash mac/build.sh --check`、`bash -n install.sh doctor.sh uninstall.sh`、`node --check --input-type=module < "ios/AI Token 用量.js"` 與 `node tools/test_widget.mjs`（10/10）全數通過；實測 `./mac/ai-usage-widget status` 與 `status tools/preview/sample.json` 對齊正確；`git diff --exit-code ios/ VERSION` 確認未改動 iPhone 腳本與版本號。
+
 ## 2026.12.1（Mac 端與驗證工具）
 
 - **短暫查詢失敗時保留上一筆有效額度與 Codex 統計（`mac/cache.go`）**：`export` 結束後將最近一次成功的 `limits`、`others` 各工具額度與 `codex` 用量寫入執行檔旁的 `last-good.json`；若 Mac 剛喚醒或網路暫時中斷導致單一 CLI 查詢失敗，60 分鐘內沿用該工具上次有效快照與原始時間戳，超過 60 分鐘或已移除該 CLI 時不沿用。

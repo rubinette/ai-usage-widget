@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -207,5 +209,86 @@ func TestRunStatusProviderFiltersAndTotals(t *testing.T) {
 	errBuf.Reset()
 	if code := runStatusTo([]string{"--provider", "foo", sample}, now, &out, &errBuf); code != 2 {
 		t.Errorf("invalid provider exit=%d, want 2", code)
+	}
+}
+
+func TestDisplayWidthAndAlignment(t *testing.T) {
+	if displayWidth("合計") != 4 || displayWidth("Claude") != 6 || displayWidth("Antigravity・Gemini") != 19 {
+		t.Fatalf("unexpected displayWidth values")
+	}
+	sample := filepath.Join("..", "tools", "preview", "sample.json")
+	now, _ := time.Parse(time.RFC3339, "2026-11-27T01:25:00+08:00")
+	var out, errBuf bytes.Buffer
+	if code := runStatusTo([]string{sample}, now, &out, &errBuf); code != 0 {
+		t.Fatalf("status exit=%d", code)
+	}
+	colPos := func(prefix, token string) int {
+		for _, line := range strings.Split(out.String(), "\n") {
+			if strings.HasPrefix(line, prefix) && strings.Contains(line, token) {
+				return displayWidth(line[:strings.Index(line, token)])
+			}
+		}
+		t.Fatalf("missing line starting with %q containing %q", prefix, token)
+		return -1
+	}
+	cClaude := colPos("  Claude ", "150.9 億")
+	cCodex := colPos("  Codex ", "4.3 億")
+	cAgy := colPos("  Antigravity ", "5.3 億")
+	cTotal := colPos("  合計 ", "近 30 天估價")
+	if cClaude != cCodex || cClaude != cAgy || cClaude != cTotal {
+		t.Fatalf("misaligned column display widths: claude=%d codex=%d agy=%d total=%d\n%s",
+			cClaude, cCodex, cAgy, cTotal, out.String())
+	}
+}
+
+func TestRunStatusWatch(t *testing.T) {
+	sample := filepath.Join("..", "tools", "preview", "sample.json")
+	now, _ := time.Parse(time.RFC3339, "2026-11-27T01:25:00+08:00")
+	var out, errBuf bytes.Buffer
+	if code := runStatusTo([]string{"--watch=0", sample}, now, &out, &errBuf); code != 2 {
+		t.Errorf("--watch=0 exit=%d, want 2", code)
+	}
+	if code := runStatusTo([]string{"-w", "0", sample}, now, &out, &errBuf); code != 2 {
+		t.Errorf("-w 0 exit=%d, want 2", code)
+	}
+	if code := runStatusTo([]string{"--watch", "--json", sample}, now, &out, &errBuf); code != 2 {
+		t.Errorf("--watch --json exit=%d, want 2", code)
+	}
+
+	// First read error exits 1 immediately.
+	out.Reset()
+	errBuf.Reset()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tick := make(chan time.Time)
+	code := watchLoop(ctx, now, tick, func(time.Time) (string, error) {
+		return "", errors.New("boom")
+	}, &out, &errBuf, false, "")
+	if code != 1 || !strings.Contains(errBuf.String(), "boom") {
+		t.Fatalf("first read error: code=%d err=%q", code, errBuf.String())
+	}
+
+	// Successful loop across 2 ticks + transient error recovery + cancel exits 0.
+	out.Reset()
+	errBuf.Reset()
+	calls := 0
+	done := make(chan int, 1)
+	go func() {
+		done <- watchLoop(ctx, now, tick, func(ts time.Time) (string, error) {
+			calls++
+			if calls == 2 {
+				return "", errors.New("transient")
+			}
+			return "frame " + ts.Format("15:04:05") + "\n", nil
+		}, &out, &errBuf, false, "footer")
+	}()
+	tick <- now.Add(5 * time.Second)
+	tick <- now.Add(10 * time.Second)
+	cancel()
+	if code := <-done; code != 0 {
+		t.Fatalf("watchLoop exit=%d, want 0", code)
+	}
+	if !strings.Contains(out.String(), "frame 01:25:00\nfooter\n") || !strings.Contains(out.String(), "frame 01:25:10\n") || !strings.Contains(errBuf.String(), "transient") {
+		t.Fatalf("unexpected watchLoop output:\nout=%q\nerr=%q", out.String(), errBuf.String())
 	}
 }

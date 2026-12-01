@@ -39,11 +39,36 @@ var pages = []string{"Claude", "Claude 額度", "Claude 費用", "Codex", "Codex
 var retiredPages = []string{"趣味", "更多", "額度", "各家", "日曆", "洞察", "速度", "費用",
 	"Claude 趣味", "Claude 花絮", "Claude 日曆", "Claude 洞察", "Claude 速度"}
 
+const (
+	exportLogMaxBytes  = 256 * 1024
+	exportLogKeepBytes = 128 * 1024
+)
+
+func trimLogFile(path string, maxBytes, keepBytes int64) {
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() || info.Size() <= maxBytes {
+		return
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || int64(len(b)) <= keepBytes {
+		return
+	}
+	tail := b[len(b)-int(keepBytes):]
+	if idx := bytes.IndexByte(tail, '\n'); idx >= 0 && idx+1 < len(tail) {
+		tail = tail[idx+1:]
+	}
+	_ = os.WriteFile(path, tail, 0o644)
+}
+
 func export(e env) error {
+	if e.state != "" {
+		trimLogFile(filepath.Join(e.state, "export.log"), exportLogMaxBytes, exportLogKeepBytes)
+	}
 	p := loadPrices(e)
+	sc := loadScanCache(e.state)
 	s := newScan(e, p)
 	for _, path := range transcripts(s.root) {
-		if err := s.file(path); err != nil {
+		if err := s.file(path, sc); err != nil {
 			return err
 		}
 	}
@@ -54,10 +79,11 @@ func export(e env) error {
 	if err := writeLedger(ledger, &s.rows); err != nil {
 		return err
 	}
-	agyUsage, err := exportAntigravity(e, p)
+	agyUsage, err := exportAntigravityWithCache(e, p, sc)
 	if err != nil {
 		return err
 	}
+	sc.save()
 	if info, err := os.Stat(e.widget); err == nil && info.IsDir() {
 		if err := inTime(func() error { return copyScripts(e) }); err != nil {
 			return err
@@ -258,10 +284,17 @@ func parseTime(s string) (time.Time, bool) {
 	return t.Truncate(time.Microsecond).In(time.Local), err == nil
 }
 
-func (s *scan) file(path string) error {
+func (s *scan) file(path string, sc *scanCache) error {
 	info, err := os.Stat(path)
 	if err != nil || info.ModTime().Before(s.since) {
 		return nil // gone since the listing, or too old to matter
+	}
+	size, mtime := info.Size(), info.ModTime().UnixNano()
+	if replies, ok := sc.getClaude(path, size, mtime); ok {
+		for _, r := range replies {
+			s.applyReply(r)
+		}
+		return nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -269,12 +302,24 @@ func (s *scan) file(path string) error {
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 1<<20)
+	var fileReplies []cachedClaudeReply
+	fileSeen := map[replyKey]bool{}
 	for {
 		ln, err := r.ReadBytes('\n')
 		if len(ln) > 0 {
-			s.line(ln)
+			if cr, ok := parseClaudeLine(ln); ok {
+				key := replyKey{cr.MsgID, cr.ReqID}
+				if !fileSeen[key] {
+					fileSeen[key] = true
+					fileReplies = append(fileReplies, cr)
+				}
+			}
 		}
 		if err == io.EOF {
+			sc.putClaude(path, size, mtime, fileReplies)
+			for _, cr := range fileReplies {
+				s.applyReply(cr)
+			}
 			return nil
 		}
 		if err != nil {
@@ -283,33 +328,51 @@ func (s *scan) file(path string) error {
 	}
 }
 
-func (s *scan) line(ln []byte) {
+func parseClaudeLine(ln []byte) (cachedClaudeReply, bool) {
 	if !bytes.Contains(ln, []byte(`"usage"`)) {
-		return
+		return cachedClaudeReply{}, false
 	}
 	var d entry
 	if !decode(ln, &d) {
-		return
+		return cachedClaudeReply{}, false
 	}
 	m := &d.Message
 	if d.Type != "assistant" || isNull(m.Usage) || string(bytes.TrimSpace(m.Usage)) == "{}" || m.Model == nil || *m.Model == "<synthetic>" {
-		return
+		return cachedClaudeReply{}, false
 	}
 	t, ok := parseTime(d.Timestamp)
-	if !ok || t.Before(s.since) {
+	if !ok {
+		return cachedClaudeReply{}, false
+	}
+	var u usage
+	decode(m.Usage, &u)
+	return cachedClaudeReply{
+		TS:         t.UnixMicro(),
+		MsgID:      m.ID,
+		ReqID:      d.RequestID,
+		Model:      *m.Model,
+		Input:      u.Input,
+		Output:     u.Output,
+		CacheWrite: u.CacheWrite,
+		CacheRead:  u.CacheRead,
+		Write1h:    u.CacheCreation.Write1h,
+		Write5m:    u.CacheCreation.Write5m,
+	}, true
+}
+
+func (s *scan) applyReply(r cachedClaudeReply) {
+	t := time.UnixMicro(r.TS).In(time.Local)
+	if t.Before(s.since) {
 		return
 	}
-	key := replyKey{m.ID, d.RequestID}
+	key := replyKey{r.MsgID, r.ReqID}
 	if s.seen[key] {
 		return
 	}
 	s.seen[key] = true
-	model := *m.Model
-	var u usage
-	decode(m.Usage, &u)
 	day := t.Format(dateLayout)
-	v := [4]int64{u.Input, u.Output, u.CacheWrite, u.CacheRead}
-	row := s.rows.at(rowKey{day, model, "CLI"})
+	v := [4]int64{r.Input, r.Output, r.CacheWrite, r.CacheRead}
+	row := s.rows.at(rowKey{day, r.Model, "CLI"})
 	for i, n := range v {
 		row[i] += n
 	}
@@ -317,21 +380,21 @@ func (s *scan) line(ln []byte) {
 	if t.Before(s.start30) {
 		return
 	}
-	s.write1h += u.CacheCreation.Write1h
-	s.write5m += u.CacheCreation.Write5m
-	pr, ok := s.prices.base[model]
+	s.write1h += r.Write1h
+	s.write5m += r.Write5m
+	pr, ok := s.prices.base[r.Model]
 	if !ok {
 		return
 	}
 	// Haiku 5.5 charges more for a request whose whole prompt (input + cache) is over the threshold.
-	if long, ok := s.prices.long[model]; ok && s.prices.longAt > 0 && v[0]+v[2]+v[3] > s.prices.longAt {
+	if long, ok := s.prices.long[r.Model]; ok && s.prices.longAt > 0 && v[0]+v[2]+v[3] > s.prices.longAt {
 		pr = long
 	}
-	w1h := u.CacheCreation.Write1h
+	w1h := r.Write1h
 	w5m := max(0, v[2]-w1h)
 	c := (float64(v[0])*pr[0] + float64(v[1])*pr[4] + float64(w5m)*pr[1] + float64(w1h)*pr[2] + float64(v[3])*pr[3]) / 1e6
 	cn := (float64(v[0]+v[2]+v[3])*pr[0] + float64(v[1])*pr[4]) / 1e6
-	k := rowKey{day, model, "CLI"}
+	k := rowKey{day, r.Model, "CLI"}
 	sc := s.rowCosts[k]
 	if sc == nil {
 		sc = &claudeRowCost{}

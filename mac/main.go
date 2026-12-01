@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const usageText = `usage: ai-usage-widget export | check FILE | status [--compact] [--json] [-p PROVIDER] [FILE]
+const usageText = `usage: ai-usage-widget export | check FILE | status [--compact] [--json] [-p PROVIDER] [-w [SEC]] [FILE]
 `
 
 const (
