@@ -149,8 +149,8 @@ async function runWidget(opts = {}) {
   }
   class UITableRow {
     constructor() { this.cells = []; }
-    addText(title, sub) { const c = { kind: "text", title, sub, centerAligned() {} }; this.cells.push(c); return c; }
-    addButton(title) { const c = { kind: "button", title, centerAligned() {} }; this.cells.push(c); return c; }
+    addText(title, sub) { const c = { kind: "text", title, sub, leftAligned() {}, rightAligned() {}, centerAligned() {} }; this.cells.push(c); return c; }
+    addButton(title) { const c = { kind: "button", title, leftAligned() {}, rightAligned() {}, centerAligned() {} }; this.cells.push(c); return c; }
   }
   class UITable {
     constructor() { this.rows = []; }
@@ -310,10 +310,18 @@ test("applyTheme resets palette across repeated previews in one settings session
     runsInApp: true,
     settings: { theme: "night", transparent: false, checkUpdates: false },
     onSettingsTable: async t => {
+      const switchTab = async lbl => {
+        const b = t.rows[0].cells.find(c => c.kind === "button" && c.title.replace(/^● /, "") === lbl);
+        assert.ok(b, `missing nav button ${lbl}`);
+        await b.onTap();
+      };
+      await switchTab("設定");
       const findThemeBtn = () => t.rows.find(r => r.cells[0]?.title?.startsWith("主題："));
       const findTransBtn = () => t.rows.find(r => r.cells[0]?.title === "☐  透明背景" || r.cells[0]?.title === "☑︎  透明背景");
       const tapPreview = async () => {
-        await t.rows[1].cells[2].onTap(); // 各家 -> medium
+        const row = t.rows.find(r => r.cells[0]?.title === "各家");
+        assert.ok(row, "missing 各家 preview row");
+        await row.cells[2].onTap(); // 各家 -> medium
       };
 
       // 1. Night theme
@@ -467,6 +475,9 @@ test("settingsPage renders all 9 page rows and 2 multi-provider Lock Screen rows
     settings: { checkUpdates: false },
     onSettingsTable: async t => {
       table = t;
+      const settingsBtn = t.rows[0].cells.find(c => c.kind === "button" && c.title.replace(/^● /, "") === "設定");
+      assert.ok(settingsBtn, "missing 設定 nav tab");
+      await settingsBtn.onTap();
       // Tap each of the 4 Lock Screen rectangular buttons (各家, Claude, Codex, Agy).
       const lockRectRow = t.rows.find(r => r.cells[0]?.title === "鎖定畫面・長方形");
       assert.ok(lockRectRow, "missing lock rectangular row");
@@ -640,6 +651,9 @@ test("edge guards: empty Claude limits notice, Codex 費用 routing, empty daily
       return "Script.setWidget(); const VERSION = '2099.1.1';";
     },
     onSettingsTable: async t => {
+      const settingsBtn = t.rows[0].cells.find(c => c.kind === "button" && c.title.replace(/^● /, "") === "設定");
+      assert.ok(settingsBtn, "missing 設定 nav tab");
+      await settingsBtn.onTap();
       const checkBtn = t.rows.find(r => r.cells[0]?.sub === "點一下立刻檢查");
       await checkBtn.onSelect();
       const updBtn = t.rows.find(r => r.cells[0]?.title?.startsWith("更新到 "));
@@ -753,6 +767,117 @@ test("weekly high-use notifications fire once with depletion estimate and respec
     settings: { ...settings, notifyWeeklyHigh: false },
   });
   assert.equal(disabled.events.notifications.filter(n => n.identifier.endsWith("-high-week")).length, 0);
+});
+
+test("appPage opens overview by default and drills down to Claude, Codex, and Antigravity details", async () => {
+  const flatText = t => t.rows.flatMap(r => r.cells.flatMap(c => [c.title, c.sub].filter(Boolean))).join(" | ");
+  await runWidget({
+    data: SAMPLE,
+    runsInWidget: false,
+    runsInApp: true,
+    memo: { latest: "2099.1.1", checkedAt: Date.parse("2026-11-27T01:25:00+08:00") },
+    settings: { checkUpdates: true },
+    onSettingsTable: async t => {
+      const ov = flatText(t);
+      assert.ok(ov.includes("● 總覽"), ov);
+      assert.ok(ov.includes("⬇ 有新版 2099.1.1"), "missing update banner on overview");
+      assert.ok(ov.includes("Claude") && ov.includes("ChatGPT Plus") && ov.includes("Antigravity・Gemini"), ov);
+      assert.ok(ov.includes("近 30 天估價合計（Claude＋Antigravity）"), ov);
+      assert.ok(ov.includes("$3,685"), "expected combined Claude ($3,436.5) + Agy ($248.59) total ~$3,685");
+
+      // Tap Claude usage row -> switches to Claude detail tab
+      const claudeRow = t.rows.find(r => r.cells[0]?.title === "Claude" && r.cells[1]?.sub?.includes("估"));
+      assert.ok(claudeRow, "missing Claude overview row");
+      await claudeRow.onSelect();
+      const cl = flatText(t);
+      assert.ok(cl.includes("● Claude"), cl);
+      assert.ok(cl.includes("未快取輸入") && cl.includes("快取寫入") && cl.includes("45,897 則回覆"), cl);
+      assert.ok(cl.includes("Haiku 5.5") && cl.includes("2026-09"), "expected top 4+ models and month history in app view");
+
+      // Switch to Codex tab
+      const codexTab = t.rows[0].cells.find(c => c.kind === "button" && c.title === "Codex");
+      assert.ok(codexTab, "missing Codex nav button");
+      await codexTab.onTap();
+      const cx = flatText(t);
+      assert.ok(cx.includes("● Codex"), cx);
+      assert.ok(cx.includes("ChatGPT 方案額度・Plus") && cx.includes("近 7 天每日用量") && cx.includes("近 6 個月用量彙整"), cx);
+      assert.ok(cx.includes("約 1 天 22 小時用完"), cx);
+
+      // Switch to Antigravity tab
+      const agyTab = t.rows[0].cells.find(c => c.kind === "button" && c.title === "Agy");
+      assert.ok(agyTab, "missing Agy nav button");
+      await agyTab.onTap();
+      const ag = flatText(t);
+      assert.ok(ag.includes("● Agy"), ag);
+      assert.ok(ag.includes("近 30 天各模型 Token 排行") && ag.includes("gemini-4-neon-xhigh"), ag);
+      assert.ok(ag.includes("4,844 則回覆") && ag.includes("Gemini 4 Neon"), ag);
+
+      // Tapping update banner from detail view navigates to Settings
+      const updBanner = t.rows.find(r => r.cells[0]?.title?.startsWith("⬇ 有新版"));
+      assert.ok(updBanner, "missing update banner on detail view");
+      await updBanner.onSelect();
+      assert.ok(flatText(t).includes("● 設定"));
+    },
+  });
+});
+
+test("appPage opens page-specific script on matching provider tab, reloads iCloud, and handles null/Claude-only data", async () => {
+  const flatText = t => t.rows.flatMap(r => r.cells.flatMap(c => [c.title, c.sub].filter(Boolean))).join(" | ");
+  const refreshed = clone(SAMPLE);
+  refreshed.today.total = 999999999;
+
+  let readCount = 0;
+  await runWidget({
+    data: SAMPLE,
+    runsInWidget: false,
+    runsInApp: true,
+    scriptName: "AI Token 用量・Antigravity 費用",
+    settings: { checkUpdates: false },
+    onDownload: (p, map) => {
+      if (p === "/icloud/ai-usage.json") {
+        readCount++;
+        if (readCount >= 2) map.set(p, JSON.stringify(refreshed));
+      }
+    },
+    onSettingsTable: async t => {
+      assert.ok(flatText(t).includes("● Agy"), "Antigravity page script should open directly on Agy tab");
+      const ovTab = t.rows[0].cells.find(c => c.kind === "button" && c.title === "總覽");
+      await ovTab.onTap();
+      const reloadRow = t.rows.find(r => r.cells[0]?.title === "重新讀取 iCloud 資料");
+      assert.ok(reloadRow);
+      await reloadRow.onSelect();
+      assert.ok(flatText(t).includes("10.0億") || flatText(t).includes("今天 10.0億") || flatText(t).includes("9.9"), flatText(t));
+    },
+  });
+
+  // Null data in App renders gracefully with reload and settings entry
+  await runWidget({
+    data: null,
+    runsInWidget: false,
+    runsInApp: true,
+    settings: { checkUpdates: false },
+    onSettingsTable: async t => {
+      const txt = flatText(t);
+      assert.ok(txt.includes("暫時讀不到用量資料") && txt.includes("重新讀取 iCloud 資料"), txt);
+      assert.ok(!t.rows[0].cells.some(c => c.title?.includes("Codex") || c.title?.includes("Agy")), txt);
+    },
+  });
+
+  // Claude-only Mac omits Codex/Agy nav tabs on overview
+  const claudeOnly = clone(SAMPLE);
+  claudeOnly.others = [];
+  delete claudeOnly.codex;
+  delete claudeOnly.antigravity;
+  await runWidget({
+    data: claudeOnly,
+    runsInWidget: false,
+    runsInApp: true,
+    settings: { checkUpdates: false },
+    onSettingsTable: async t => {
+      const tabs = t.rows[0].cells.map(c => c.title);
+      assert.deepEqual(tabs, ["● 總覽", "Claude", "設定"]);
+    },
+  });
 });
 
 let passed = 0;

@@ -27,7 +27,7 @@ const BASE_COLORS = {
 const C = Object.assign({}, BASE_COLORS);
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.12.1.2";
+const VERSION = "2026.12.1.3";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -1404,7 +1404,7 @@ async function selfUpdate() {
   return { isCopy };
 }
 
-// ---------- App 裡的設定頁 ----------
+// ---------- App 裡的總覽、明細與設定頁 ----------
 async function info(title, message) {
   const a = new Alert();
   a.title = title;
@@ -1412,28 +1412,61 @@ async function info(title, message) {
   a.addAction("好");
   await a.present();
 }
-async function settingsPage(data) {
+function overviewAgeText(d) {
+  if (!d || !d.generated) return "";
+  const gen = new Date(d.generated);
+  const mins = Math.max(0, Math.round((Date.now() - gen.getTime()) / 60000));
+  const rel = mins < 1 ? "剛剛" : mins < 60 ? mins + " 分鐘前" : mins < 1440 ? Math.floor(mins / 60) + " 小時前" : shortTime(d.generated);
+  return rel + "（" + shortTime(d.generated) + "）" + (mins > 90 ? "・⚠ 資料已超過 90 分鐘" : "");
+}
+async function appPage(initialData) {
   const t = new UITable();
   t.showSeparators = true;
+  let data = initialData;
+  const initParam = (typeof args !== "undefined" && args.widgetParameter) || pageFromName();
+  const initProv = pageProvider(pickPage(initParam));
+  let view = initProv === "all" ? "overview" : initProv;
   const save = () => writeJSON(SETTINGS_PATH, SETTINGS);
   const header = text => { const r = new UITableRow(); r.isHeader = true; r.addText(text); t.addRow(r); };
   const action = (title, sub, fn, dismiss) => {
     const r = new UITableRow();
     r.height = sub ? 60 : 44;
-    r.addText(title, sub);
+    r.addText(title, sub || undefined);
     r.dismissOnSelect = !!dismiss;
     r.onSelect = async () => { await fn(); render(); };
     t.addRow(r);
   };
+  const metricRow = (title, sub, value, valSub, opts = {}) => {
+    const r = new UITableRow();
+    r.height = (sub || valSub) ? 58 : 44;
+    const l = r.addText(title, sub || undefined);
+    l.widthWeight = 64;
+    if (opts.titleColor) l.titleColor = opts.titleColor;
+    if (sub) l.subtitleColor = opts.subColor || BASE_COLORS.dim;
+    const v = r.addText(value, valSub || undefined);
+    v.widthWeight = 36;
+    v.rightAligned();
+    if (opts.valueColor) v.titleColor = opts.valueColor;
+    if (valSub) v.subtitleColor = BASE_COLORS.dim;
+    if (opts.onSelect) {
+      r.dismissOnSelect = false;
+      r.onSelect = async () => { await opts.onSelect(); render(); };
+    }
+    t.addRow(r);
+  };
   const toggle = (key, title, sub) => action((SETTINGS[key] ? "☑︎  " : "☐  ") + title, sub, () => { SETTINGS[key] = !SETTINGS[key]; save(); });
   const preview = async (page, fam) => {
-    BIG = fam === "large";
-    const w = build(page, data, fam);
-    if (fam === "accessoryRectangular") await w.presentAccessoryRectangular();
-    else if (fam === "accessoryCircular") await w.presentAccessoryCircular();
-    else if (fam === "small") await w.presentSmall();
-    else if (fam === "medium") await w.presentMedium();
-    else await w.presentLarge();
+    try {
+      BIG = fam === "large";
+      const w = build(page, data, fam);
+      if (fam === "accessoryRectangular") await w.presentAccessoryRectangular();
+      else if (fam === "accessoryCircular") await w.presentAccessoryCircular();
+      else if (fam === "small") await w.presentSmall();
+      else if (fam === "medium") await w.presentMedium();
+      else await w.presentLarge();
+    } finally {
+      Object.assign(C, BASE_COLORS);
+    }
   };
   // One row per page: its name, then 小／中／大 buttons that open that size's preview.
   const sizeRow = (name, page) => {
@@ -1441,8 +1474,8 @@ async function settingsPage(data) {
     r.height = 48;
     const n = r.addText(name);
     n.widthWeight = 40;
-    [["小", "small"], ["中", "medium"], ["大", "large"]].forEach(([label, fam]) => {
-      const b = r.addButton(label);
+    [["小", "small"], ["中", "medium"], ["大", "large"]].forEach(([lbl, fam]) => {
+      const b = r.addButton(lbl);
       b.widthWeight = 20;
       b.centerAligned();
       b.onTap = async () => { await preview(page, fam); render(); };
@@ -1462,8 +1495,215 @@ async function settingsPage(data) {
     });
     t.addRow(r);
   };
-  function render() {
-    t.removeAllRows();
+  const addNavRow = () => {
+    const r = new UITableRow();
+    r.height = 44;
+    const hasCodex = data && (data.codex || (data.others || []).some(o => o.name === "ChatGPT"));
+    const hasAgy = data && (data.antigravity || (data.others || []).some(o => o.name === "Antigravity"));
+    const tabs = [["overview", "總覽", 18], ["claude", "Claude", 24]];
+    if (hasCodex || view === "codex") tabs.push(["codex", "Codex", 22]);
+    if (hasAgy || view === "antigravity") tabs.push(["antigravity", "Agy", 18]);
+    tabs.push(["settings", "設定", 18]);
+    tabs.forEach(([id, lbl, wgt]) => {
+      const b = r.addButton((view === id ? "● " : "") + lbl);
+      b.widthWeight = wgt;
+      b.centerAligned();
+      b.onTap = () => { view = id; render(); };
+    });
+    t.addRow(r);
+  };
+  const renderLimitSection = (sectionTitle, limits, emptyMsg, d) => {
+    header(sectionTitle);
+    const cm = limitCacheMins(limits, d);
+    if (cm > 0) metricRow("沿用舊快取", "本次查詢失敗，暫時顯示先前記錄", formatAgeMins(cm), undefined, { titleColor: BASE_COLORS.warn, valueColor: BASE_COLORS.warn });
+    if (!limits || !limits.length) return action(emptyMsg, null, () => {});
+    const now = Date.now();
+    limits.forEach(x => {
+      const p = limitPct(x), wh = windowHours(x.label), pv = pace(x, wh);
+      const dep = pv !== null && pv >= 100 ? depleteText(x, wh) : null;
+      const resetInfo = resetText(x, false) || (x.percent ? (x.at ? shortTime(x.at) + " 紀錄" : "") : "未使用");
+      const paceInfo = pv !== null ? "照這速度約 " + pv + "%" + (dep ? "（" + dep + "）" : "") : "";
+      const sub = [resetInfo, paceInfo].filter(Boolean).join("・");
+      const valSub = x.resets && new Date(x.resets) > now ? resetText(x, true) : undefined;
+      metricRow(x.label, sub || undefined, p + "%", valSub, { valueColor: limitColor(p), subColor: dep ? BASE_COLORS.bad : undefined });
+    });
+  };
+  const renderSplitRows = (L, T, prev, lifetime, peak, streak, best, vsReplies) => {
+    const lt = L?.total || 0, la = L?.actual || 0, lc = L?.cache || 0, pt = prev?.total || 0;
+    const vs = change(lt, pt);
+    const cacheShare = lt ? Math.round(lc / lt * 1000) / 10 : 0;
+    metricRow("總計", [vs ? "比前 30 天 " + vs : "前 30 天沒用", L?.replies != null ? "共 " + L.replies.toLocaleString("en-US") + " 則回覆" : ""].filter(Boolean).join("・"),
+      fmt(lt), "實際 " + fmt(la));
+    metricRow("未快取輸入", "今天 " + fmt(T?.input || 0), fmt(L?.input || 0), undefined);
+    metricRow(vsReplies ? "輸出（含思考）" : "輸出", "今天 " + fmt(T?.output || 0), fmt(L?.output || 0), undefined);
+    if (!vsReplies || (L?.cache_write || 0) > 0) metricRow("快取寫入", "今天 " + fmt(T?.cache_write || 0), fmt(L?.cache_write || 0), undefined);
+    metricRow("快取讀取", "今天 " + fmt(T?.cache_read || 0) + "・快取占比 " + cacheShare + "%", fmt(L?.cache_read || 0), undefined);
+    metricRow("累計與紀錄", "單日最高 " + fmt(peak || 0) + "・連續 " + (streak || 0) + " 天（最長 " + (best || 0) + " 天）", fmt(lifetime || 0), undefined);
+  };
+  const renderCostSections = (c, total, noCache, plan, color) => {
+    if (!c) return;
+    header("近 30 天各模型費用（前 5 名）");
+    const saved = Math.max(0, noCache - total);
+    const times = total / plan >= 10 ? Math.round(total / plan) : Math.round(total / plan * 10) / 10;
+    const priceDate = c.prices && c.prices.fetched ? md(c.prices.fetched.slice(0, 10)) : "";
+    const priceNote = (priceDate ? "API 牌價 " + priceDate + " 更新" : "內建 API 牌價") + (c.prices && c.prices.error ? "（⚠ 更新失敗：" + c.prices.error + "）" : "");
+    metricRow("近 30 天估價", "沒快取要 " + usd(noCache) + "・快取省下 " + usd(saved) + "・" + priceNote,
+      usd(total), "$" + plan + " 方案的 " + times + " 倍", { valueColor: color });
+    (c.models || []).forEach(([m, v]) => {
+      const share = total > 0 ? Math.round(v / total * 1000) / 10 : 0;
+      metricRow(modelName(m), m + "・占比 " + share + "%", usd(v), undefined);
+    });
+    if ((c.months || []).length) {
+      header("近 6 個月費用歷史");
+      c.months.slice(-6).reverse().forEach(([ym, v, days]) => {
+        const avg = days ? "・日均 " + usd(v / days) : "";
+        metricRow(ym, days + " 天有紀錄" + avg, usd(v), undefined);
+      });
+    }
+  };
+  const refreshAction = () => action("重新讀取 iCloud 資料", "重新下載 ai-usage.json 並刷新畫面", async () => {
+    const fresh = await loadData();
+    if (fresh) {
+      data = fresh;
+      try { await sideEffects(data); } catch (e) { console.log(e); }
+    } else {
+      await info("讀不到新資料", "iCloud 可能還在同步，暫時保留目前畫面。");
+    }
+  });
+  const renderOverview = () => {
+    if (!data) {
+      header("總覽");
+      action("暫時讀不到用量資料", "iCloud 可能還在同步，請點下方重新讀取或前往設定頁檢查", () => {});
+      refreshAction();
+      action("設定與小工具預覽 ›", "預覽 9 頁尺寸、通知、主題、方案月費與更新", () => { view = "settings"; });
+      return;
+    }
+    header("方案額度・" + overviewAgeText(data));
+    planPools(data).forEach(pool => {
+      const target = pool.name === "Claude" ? "claude" : pool.name === "ChatGPT" ? "codex" : "antigravity";
+      const heading = pool.name + (pool.models ? "・" + pool.models : "") + (pool.plan ? " " + pool.plan : "");
+      const cm = limitCacheMins(pool.limits, data);
+      const title = heading + (cm > 0 ? "・快取 " + formatAgeMins(cm) : "");
+      if (!pool.limits.length) {
+        metricRow(title, "這次沒讀到額度", "–", "明細 ›", { valueColor: BASE_COLORS.dim, onSelect: () => { view = target; } });
+        return;
+      }
+      const sum = pool.limits.map(x => x.label + " " + limitPct(x) + "%（" + limitResetShort(x) + "）").join("｜");
+      const hot = hottestPace(pool.limits);
+      const sub = hot ? sum + "・⚠ " + shortWindowLabel(hot.x.label) + (hot.deplete || "約 " + hot.pace + "%") : sum;
+      const maxP = Math.max(...pool.limits.map(limitPct));
+      metricRow(title, sub, maxP + "%", "明細 ›", { valueColor: limitColor(maxP), subColor: hot ? BASE_COLORS.bad : undefined, onSelect: () => { view = target; } });
+    });
+    header("近 30 天用量與估價");
+    const cCachePct = data.last30 && data.last30.total ? Math.round(data.last30.cache / data.last30.total * 1000) / 10 : 0;
+    const cSaved = Math.max(0, (data.cost_nocache_usd || 0) - (data.cost_usd || 0));
+    metricRow("Claude", "實際 " + fmt(data.last30.actual) + "・快取 " + cCachePct + "%・今天 " + fmt(data.today ? data.today.total : 0),
+      fmt(data.last30.total), "估 " + usd(data.cost_usd || 0) + "（省 " + usd(cSaved) + "）",
+      { valueColor: BASE_COLORS.actual, onSelect: () => { view = "claude"; } });
+    if (data.codex) {
+      const cx = data.codex;
+      if (cx.daily && cx.daily.length) {
+        const c30 = cx.daily.slice(-30).reduce((s, v) => s + v[1], 0);
+        const [lastD, lastT] = cx.daily[cx.daily.length - 1];
+        const sub = "最新 " + md(lastD) + " " + fmt(lastT) + (cx.streak != null ? "・連續 " + cx.streak + " 天" : "");
+        metricRow("Codex", sub, fmt(c30), cx.lifetime != null ? "累計 " + fmt(cx.lifetime) : "明細 ›",
+          { valueColor: new Color(CODEX), onSelect: () => { view = "codex"; } });
+      } else {
+        metricRow("Codex", "還沒有每日紀錄", "–", "明細 ›", { valueColor: BASE_COLORS.dim, onSelect: () => { view = "codex"; } });
+      }
+    }
+    if (data.antigravity) {
+      const ax = data.antigravity;
+      if (ax.daily && ax.daily.length) {
+        const aCachePct = ax.last30 && ax.last30.total ? Math.round(ax.last30.cache / ax.last30.total * 1000) / 10 : 0;
+        const aSaved = Math.max(0, (ax.cost_nocache_usd || 0) - (ax.cost_usd || 0));
+        metricRow("Antigravity", "實際 " + fmt(ax.last30.actual) + "・快取 " + aCachePct + "%・今天 " + fmt(ax.today ? ax.today.total : 0),
+          fmt(ax.last30.total), "估 " + usd(ax.cost_usd || 0) + "（省 " + usd(aSaved) + "）",
+          { valueColor: new Color(ANTIGRAVITY), onSelect: () => { view = "antigravity"; } });
+      } else {
+        metricRow("Antigravity", "還沒有本機紀錄", "–", "明細 ›", { valueColor: BASE_COLORS.dim, onSelect: () => { view = "antigravity"; } });
+      }
+    }
+    if (data.antigravity && data.antigravity.daily && data.antigravity.daily.length) {
+      const totalCost = (data.cost_usd || 0) + (data.antigravity.cost_usd || 0);
+      const totalSaved = cSaved + Math.max(0, (data.antigravity.cost_nocache_usd || 0) - (data.antigravity.cost_usd || 0));
+      metricRow("近 30 天估價合計（Claude＋Antigravity）", "快取共省下 " + usd(totalSaved),
+        usd(totalCost), "訂閱月費 $" + ((SETTINGS.planUSD || 100) + (SETTINGS.agyPlanUSD || 20)));
+    }
+    header("操作");
+    refreshAction();
+    action("設定與小工具預覽 ›", "預覽 9 頁尺寸、通知、主題、方案月費與更新", () => { view = "settings"; });
+  };
+  const renderClaude = () => {
+    if (!data) return action("暫時讀不到用量資料", "iCloud 可能還在同步，請回總覽重新讀取。", () => { view = "overview"; });
+    renderLimitSection("Claude 方案額度", data.limits || [], "這次沒讀到 Claude 額度", data);
+    const rangeLbl = data.range && data.range.length === 2 ? md(data.range[0]) + "～" + md(data.range[1]) : "近 30 天";
+    header("近 30 天 Token 明細（" + rangeLbl + "）");
+    renderSplitRows(data.last30, data.today, data.prev30, data.lifetime, data.peak, data.streak, data.best_streak, false);
+    renderCostSections(data.costs, data.cost_usd || 0, data.cost_nocache_usd || 0, SETTINGS.planUSD || 100, BASE_COLORS.actual);
+  };
+  const renderCodex = () => {
+    if (!data) return action("暫時讀不到用量資料", "iCloud 可能還在同步，請回總覽重新讀取。", () => { view = "overview"; });
+    const gpt = (data.others || []).find(o => o.name === "ChatGPT");
+    const plan = gpt && gpt.plan ? "・" + gpt.plan.charAt(0).toUpperCase() + gpt.plan.slice(1) : "";
+    renderLimitSection("ChatGPT 方案額度" + plan, gpt ? gpt.limits || [] : [], "讀不到 ChatGPT 額度（請在 Mac 終端機執行 codex 登入）", data);
+    header("Codex 帳號用量（UTC）");
+    const cx = data.codex;
+    if (!cx || !cx.daily || !cx.daily.length) {
+      return action(cx ? "還沒有每日紀錄" : "讀不到 Codex 用量", cx ? "用過一兩天後就會出現。" : "請在 Mac 裝好 Codex CLI 並登入。", () => {});
+    }
+    const last30 = cx.daily.slice(-30).reduce((s, v) => s + v[1], 0);
+    const prev30 = cx.daily.slice(-60, -30).reduce((s, v) => s + v[1], 0);
+    const vs = change(last30, prev30);
+    const [lastD, lastT] = cx.daily[cx.daily.length - 1];
+    metricRow("近 30 天總量", vs ? "比前 30 天 " + vs : "不含快取拆分（OpenAI 統計）", fmt(last30), undefined, { valueColor: new Color(CODEX) });
+    metricRow("最新一天（" + md(lastD) + "）", "OpenAI 每日統計約延遲 1–2 天（UTC）", fmt(lastT), undefined);
+    const life = cx.lifetime != null ? fmt(cx.lifetime) : "–";
+    const peak = cx.peak != null ? fmt(cx.peak) : "–";
+    const streak = cx.streak != null ? cx.streak + " 天" : "–";
+    const best = cx.best_streak != null ? cx.best_streak + " 天" : "–";
+    metricRow("累計與紀錄", "單日最高 " + peak + "・連續 " + streak + "（最長 " + best + "）", life, undefined);
+    header("近 7 天每日用量");
+    cx.daily.slice(-7).reverse().forEach(([day, tok]) => metricRow(day, day === data.range?.[1] ? "今天" : undefined, fmt(tok), undefined));
+    const months = {};
+    cx.daily.forEach(([day, tok]) => {
+      const ym = String(day).slice(0, 7);
+      if (!months[ym]) months[ym] = { tok: 0, days: 0 };
+      months[ym].tok += tok;
+      if (tok > 0) months[ym].days++;
+    });
+    const mKeys = Object.keys(months).sort().slice(-6).reverse();
+    if (mKeys.length) {
+      header("近 6 個月用量彙整");
+      mKeys.forEach(ym => metricRow(ym, months[ym].days + " 天有紀錄", fmt(months[ym].tok), undefined));
+    }
+  };
+  const renderAntigravity = () => {
+    if (!data) return action("暫時讀不到用量資料", "iCloud 可能還在同步，請回總覽重新讀取。", () => { view = "overview"; });
+    const agyPools = (data.others || []).filter(o => o.name === "Antigravity");
+    if (agyPools.length) {
+      agyPools.forEach(pool => renderLimitSection("Antigravity 方案額度" + (pool.models ? "・" + pool.models : ""), pool.limits || [], "這次沒讀到額度", data));
+    } else {
+      renderLimitSection("Antigravity 方案額度", [], "這台 Mac 沒找到 agy CLI", data);
+    }
+    const ax = data.antigravity;
+    if (!ax || !ax.daily || !ax.daily.length) {
+      header("近 30 天 Token 明細（本機 agy CLI）");
+      return action(ax ? "還沒有 Antigravity 用量" : "沒找到 Antigravity", ax ? "這台 Mac 還沒有可統計的本機對話紀錄。" : "裝好 agy CLI 並使用後就會出現。", () => {});
+    }
+    header("近 30 天 Token 明細（本機 agy CLI）");
+    renderSplitRows(ax.last30, ax.today, ax.prev30, ax.lifetime, ax.peak, ax.streak, ax.best_streak, true);
+    if ((ax.models || []).length) {
+      header("近 30 天各模型 Token 排行");
+      const sumTok = ax.last30?.total || ax.models.reduce((s, x) => s + x[1], 0);
+      ax.models.forEach(([m, tok]) => {
+        const share = sumTok > 0 ? Math.round(tok / sumTok * 1000) / 10 : 0;
+        metricRow(modelName(m), m + "・占比 " + share + "%", fmt(tok), undefined);
+      });
+    }
+    renderCostSections(ax.costs, ax.cost_usd || 0, ax.cost_nocache_usd || 0, SETTINGS.agyPlanUSD || 20, new Color(ANTIGRAVITY));
+  };
+  const renderSettings = () => {
     header("預覽（點小／中／大）");
     PAGES.forEach(([name, page]) => sizeRow(name, page));
     lockRow("鎖定畫面・長方形", "accessoryRectangular");
@@ -1518,6 +1758,18 @@ async function settingsPage(data) {
           ? "已更新主腳本「AI Token 用量」，請改由主腳本執行；其他頁面會在下次匯出時自動同步。"
           : "請關掉後重新執行腳本。");
       } catch (e) { await info("更新失敗", String(e)); } }, true);
+  };
+  function render() {
+    t.removeAllRows();
+    addNavRow();
+    if (view !== "settings" && hasUpdate()) {
+      action("⬇ 有新版 " + MEMO.latest, "目前 " + VERSION + "・點此前往設定頁更新", () => { view = "settings"; });
+    }
+    if (view === "claude") renderClaude();
+    else if (view === "codex") renderCodex();
+    else if (view === "antigravity") renderAntigravity();
+    else if (view === "settings") renderSettings();
+    else renderOverview();
     t.reload();
   }
   render();
@@ -1640,8 +1892,8 @@ if (config.runsInWidget) {
   if (config.runsWithSiri) Speech.speak(speech);  // (4) Siri reads it out, no extra Shortcuts action needed
   try { await sideEffects(data); } catch (e) { console.log(e); }
 } else {
-  // Run inside the app: the settings page (previews, notifications, look, reminders, updates).
+  // Run inside the app: multi-provider overview, details, previews, and settings.
   try { await sideEffects(data); } catch (e) { console.log(e); }
-  await settingsPage(data);
+  await appPage(data);
 }
 Script.complete();
