@@ -780,7 +780,7 @@ function poolRow(w, x, width) {
   r.centerAlignContent();
   const box = (bw, right) => { const s = r.addStack(); s.size = new Size(bw, 0); s.centerAlignContent(); if (right) s.addSpacer(); return s; };
   const lw = 38, pw = 34, rw = 96, bw = width - lw - pw - rw - 16;
-  label(box(lw), x.label, 11, C.dim);
+  label(box(lw, true), x.label, 11, C.dim);
   label(box(pw, true), p + "%", 12, limitColor(p), "bold");
   r.addSpacer(8);
   addImg(r, progress(bw, p, limitColor(p), 6), bw, 6);

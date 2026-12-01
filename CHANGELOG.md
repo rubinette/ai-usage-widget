@@ -9,12 +9,12 @@
   - `mac/status.go` 與 `mac/check.go` 將 TTY 清畫面與 `NO_COLOR=1` 分離（無色 `--watch` 仍原地刷新），將 `windowHours` 涵蓋 `每週 <模型>`、以 `x.at` 基準與 2% 暖機期計算 `pacePercent`，並在 `status`（`（快取 N 分鐘前）`／`cached_minutes`）與 `check` 揭露沿用 `last-good.json` 的舊額度；`titlePlan` 改為 rune 安全大寫。
 - **iPhone 小工具修正（`ios/AI Token 用量.js`、`VERSION`）**：
   - `loadJSON` 於讀取設定與狀態前先呼叫 `downloadFileFromiCloud`，當 iCloud 暫時逐出狀態檔而讀不到內容時不再以 `{}` 覆寫 `ai-usage-state.json`；`sideEffects` 在 `resets` 為空時改依每日鍵去重、擋掉過期行事曆事件，並於模型池消失或關閉重置通知時清除殘留的待送通知。
-  - 修正 `night`／`warm` 搭配 `transparent` 的背景衝突；統一使用 `SETTINGS.highAt` 判斷紅燈；修正剩餘不到 1 分顯示為「已重置」、整點出現「0 分」、已重置仍印過去時間、空 `limits` 誤用舊資料提示、「Codex 費用」誤導向 Claude 費用、缺少 `today`／空陣列崩潰、`< $1` 顯示為 `$0`、舊版 Claude 與 GPT 模型名稱、暗色／夜空圖表標籤對比度與價格更新失敗標記；手動檢查更新與頁面對應腳本更新改以 `Alert` 回報明確結果。
+  - 修正 `night`／`warm` 搭配 `transparent` 的背景衝突；統一使用 `SETTINGS.highAt` 判斷紅燈；修正剩餘不到 1 分顯示為「已重置」、整點出現「0 分」、已重置仍印過去時間、空 `limits` 誤用舊資料提示、「Codex 費用」誤導向 Claude 費用、缺少 `today`／空陣列崩潰、`< $1` 顯示為 `$0`、舊版 Claude 與 GPT 模型名稱、暗色／夜空圖表標籤對比度、價格更新失敗標記與 `poolRow` 視窗標籤（`5 小時`／`每週`）靠右對齊；手動檢查更新與頁面對應腳本更新改以 `Alert` 回報明確結果。
 - **預覽器、安裝健檢、契約測試與 CI（`tools/`、`install.sh`、`doctor.sh`、`.github/workflows/ci.yml`）**：
   - `tools/preview/index.html` 與 `tools/verify_preview.mjs` 補齊 `WIDGET_WIDTHS.phone` 全部 13 款手機尺寸、修正 CSS `[t, r, b, l]` 內距順序與漸層色標位置、將溢出檢查移至 `document.fonts.ready` 與二次縮字之後，並攔截 CDP 執行期錯誤、斷言小工具數量及驗證 `transparent` 組合。
   - `install.sh` 在重寫 LaunchAgent plist 時保留既有 `EnvironmentVariables`、以 XML 跳脫路徑並補齊 `gemini-prices.json` 遷移；`doctor.sh` 拒絕未知旗標、支援 `--help`、允許只有 Codex／Antigravity 或既有帳本的 Mac，並讓 `--wait` 等到新匯出實際新鮮後才結束。
   - 新增零外部相依的 `tools/check_contracts.mjs` 驗證 `VERSION`、頁面清單、13 款手機寬度、`cliDirs`（5 條路徑）、Shell 語法與隔離 `HOME` 生命週期測試，並新增 `.github/workflows/ci.yml` 在 `macos-latest` 自動執行全套檢查。
-- **驗證**：`cd mac && go vet ./... && go test -race -cover -count=1 ./...`（語句覆蓋率 `89.8%`，含新增 `mac/limits_test.go`、`mac/check_test.go`、`mac/main_test.go` 及更新後 `full` golden fixture）與 `bash mac/build.sh --check`（universal 執行檔 `7.2M`）通過；`node --check --input-type=module < "ios/AI Token 用量.js"`、`node tools/test_widget.mjs`（15/15）、`node tools/check_contracts.mjs`（6/6）與 `node tools/verify_preview.mjs`（30/30，全部 `overs=0`）全數通過。
+- **驗證**：`cd mac && go vet ./... && go test -race -cover -count=1 ./...`（語句覆蓋率 `89.8%`，含新增 `mac/limits_test.go`、`mac/check_test.go`、`mac/main_test.go` 及更新後 `full` golden fixture）與 `bash mac/build.sh --check`（universal 執行檔 `7.2M`）通過；`node --check --input-type=module < "ios/AI Token 用量.js"`、`node tools/test_widget.mjs`（16/16）、`node tools/check_contracts.mjs`（6/6）與 `node tools/verify_preview.mjs`（30/30，全部 `overs=0`）全數通過。
 
 ## 2026.12.1.1（Mac 端掃描快取與終端機最佳化）
 

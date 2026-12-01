@@ -651,6 +651,24 @@ test("edge guards: empty Claude limits notice, Codex 費用 routing, empty daily
   assert.ok(settingsEv.alerts.some(a => a.title === "已更新" && a.message.includes("主腳本「AI Token 用量」")), JSON.stringify(settingsEv.alerts));
 });
 
+test("poolRow right-aligns 5 小時 and 每週 window labels", async () => {
+  const { events } = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量", widgetFamily: "large" });
+  const labelBoxes = [];
+  const walk = node => {
+    if (!node || !Array.isArray(node.items)) return;
+    const textItem = node.items.find(x => x && (x.text === "5 小時" || x.text === "每週"));
+    if (textItem) labelBoxes.push({ text: textItem.text, items: node.items });
+    node.items.forEach(walk);
+  };
+  walk(events.widget);
+  assert.ok(labelBoxes.some(b => b.text === "5 小時"), "missing 5 小時 box");
+  assert.ok(labelBoxes.some(b => b.text === "每週"), "missing 每週 box");
+  for (const b of labelBoxes) {
+    assert.deepEqual(b.items[0], { spacer: null }, `${b.text} label box must lead with flexible spacer`);
+    assert.equal(b.items[1].text, b.text);
+  }
+});
+
 let passed = 0;
 for (const t of tests) {
   try {
