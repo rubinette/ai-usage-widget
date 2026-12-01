@@ -357,24 +357,25 @@ func normalizeClaudeModel(model string) string {
 	}
 }
 
-func lookupClaudePrice(model string, promptTokens int64, p prices) (price, bool) {
-	resolve := func(id string) (price, bool) {
-		base, ok := p.base[id]
-		if !ok {
-			return price{}, false
-		}
-		thresh := p.thresholdFor(id)
-		if long, ok := p.long[id]; ok && thresh > 0 && promptTokens > thresh {
-			return long, true
-		}
-		return base, true
+func (p prices) resolve(id string, promptTokens int64) (price, bool) {
+	base, ok := p.base[id]
+	if !ok {
+		return price{}, false
 	}
-	if pr, ok := resolve(model); ok {
+	thresh := p.thresholdFor(id)
+	if long, ok := p.long[id]; ok && thresh > 0 && promptTokens > thresh {
+		return long, true
+	}
+	return base, true
+}
+
+func lookupClaudePrice(model string, promptTokens int64, p prices) (price, bool) {
+	if pr, ok := p.resolve(model, promptTokens); ok {
 		return pr, true
 	}
 	norm := normalizeClaudeModel(model)
 	if norm != model {
-		return resolve(norm)
+		return p.resolve(norm, promptTokens)
 	}
 	return price{}, false
 }
@@ -396,22 +397,11 @@ func normalizeGeminiModel(model string) string {
 }
 
 func lookupAgyPrice(model string, promptTokens int64, gp, cp prices) (norm string, pr price, ok bool) {
-	resolve := func(id string, p prices) (price, bool) {
-		base, ok := p.base[id]
-		if !ok {
-			return price{}, false
-		}
-		thresh := p.thresholdFor(id)
-		if long, ok := p.long[id]; ok && thresh > 0 && promptTokens > thresh {
-			return long, true
-		}
-		return base, true
-	}
-	if pr, ok := resolve(model, gp); ok {
+	if pr, ok := gp.resolve(model, promptTokens); ok {
 		return model, pr, true
 	}
 	norm = normalizeGeminiModel(model)
-	if pr, ok := resolve(norm, gp); ok {
+	if pr, ok := gp.resolve(norm, promptTokens); ok {
 		return norm, pr, true
 	}
 	if strings.HasPrefix(model, "claude-") {

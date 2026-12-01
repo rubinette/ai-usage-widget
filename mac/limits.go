@@ -48,11 +48,7 @@ func planLimits(e env) []limit {
 	}
 	limits := parseUsage(string(out), e.now)
 	if len(limits) == 0 {
-		code := -1
-		if cmd.ProcessState != nil {
-			code = cmd.ProcessState.ExitCode()
-		}
-		fmt.Fprintf(os.Stderr, "plan_limits: no limits in /usage output (exit %d)\n", code)
+		fmt.Fprintf(os.Stderr, "plan_limits: no limits in /usage output (exit %d)\n", cmd.ProcessState.ExitCode())
 		return []limit{}
 	}
 	return limits

@@ -133,7 +133,6 @@ runCheck("shell lifecycle (fresh install, env preservation, xml escape, migratio
     };
     delete baseEnv.AI_USAGE_HOME;
 
-    // 1. Fresh install + legacy migration
     execFileSync("bash", ["install.sh"], { cwd: ROOT, env: baseEnv });
     for (const f of ["usage-daily.csv", "antigravity-daily.csv", "api-prices.json", "gemini-prices.json"]) {
       assert.equal(fs.readFileSync(path.join(dest, f), "utf8"), `legacy-${f}\n`, `migrated ${f}`);
@@ -145,7 +144,6 @@ runCheck("shell lifecycle (fresh install, env preservation, xml escape, migratio
     const plist = path.join(home, "Library/LaunchAgents/ai-usage-widget.export.plist");
     execFileSync("plutil", ["-lint", plist]);
 
-    // 2. Inject custom EnvironmentVariables, re-run install.sh, verify preservation
     const customEnv = { USAGE_WIDGET_SKIP_PAGES: "Codex,Claude 費用", USAGE_DAYS: "60" };
     execFileSync("plutil", ["-replace", "EnvironmentVariables", "-json", JSON.stringify(customEnv), plist]);
     execFileSync("bash", ["install.sh"], { cwd: ROOT, env: baseEnv });
@@ -153,14 +151,12 @@ runCheck("shell lifecycle (fresh install, env preservation, xml escape, migratio
     const extracted = JSON.parse(execFileSync("plutil", ["-extract", "EnvironmentVariables", "json", "-o", "-", plist], { encoding: "utf8" }));
     assert.deepEqual(extracted, customEnv);
 
-    // 3. Special XML chars in AI_USAGE_HOME
     const xmlHome = path.join(tmp, "dir & <test>");
     execFileSync("bash", ["install.sh"], { cwd: ROOT, env: { ...baseEnv, AI_USAGE_HOME: xmlHome } });
     execFileSync("plutil", ["-lint", plist]);
     const prog0 = execFileSync("plutil", ["-extract", "ProgramArguments.0", "raw", "-o", "-", plist], { encoding: "utf8" }).trim();
     assert.equal(prog0, path.join(xmlHome, "ai-usage-widget"));
 
-    // 4. doctor.sh flags & Codex-only --pre
     const bogus = spawnSync("bash", ["doctor.sh", "--unknown-flag"], { cwd: ROOT, env: baseEnv, encoding: "utf8" });
     assert.equal(bogus.status, 2);
     const help = spawnSync("bash", ["doctor.sh", "--help"], { cwd: ROOT, env: baseEnv, encoding: "utf8" });
@@ -173,7 +169,6 @@ runCheck("shell lifecycle (fresh install, env preservation, xml escape, migratio
     assert.equal(pre.status, 0, `codex-only doctor --pre failed:\n${pre.stdout}\n${pre.stderr}`);
     assert.ok(pre.stdout.includes("[--] 沒有 ~/.claude/projects 使用紀錄"), pre.stdout);
 
-    // 5. uninstall.sh cleanup (keep stdout clean / ignore launchctl errors under non-GUI test)
     execFileSync("bash", ["uninstall.sh"], { cwd: ROOT, env: baseEnv });
     assert.equal(fs.existsSync(plist), false);
     assert.equal(fs.existsSync(path.join(localBin, "ai-usage-widget")), false);

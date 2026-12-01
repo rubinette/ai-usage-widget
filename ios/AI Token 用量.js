@@ -471,8 +471,8 @@ function usagePlan(name, limits) {
   return L.length ? { name, limits: L } : null;
 }
 // Claude and Antigravity count up to today and split out the cache.
-function splitTotals(L = {}, P = {}, T = {}) {
-  const lt = L.total || 0, la = L.actual || 0, lc = L.cache || 0, pt = P.total || 0, tt = T.total || 0, tc = T.cache || 0;
+function splitTotals(L, P, T) {
+  const lt = L?.total || 0, la = L?.actual || 0, lc = L?.cache || 0, pt = P?.total || 0, tt = T?.total || 0, tc = T?.cache || 0;
   return { last30: lt, prev30: pt, actual30: la, cacheShare: lt ? Math.round(lc / lt * 1000) / 10 : 0,
     latest: { label: "今天", total: tt, sub: tt ? "快取 " + fmt(tc) : "今天還沒用" } };
 }
@@ -1179,7 +1179,7 @@ async function notify(id, title, body, opts) {
   await n.schedule();
 }
 async function sideEffects(d) {
-  if (!d) return;
+  if (!d || !memoLoad.ok) return;
   const now = Date.now();
   MEMO.highForMap = MEMO.highForMap || {};
   MEMO.reminderForMap = MEMO.reminderForMap || {};

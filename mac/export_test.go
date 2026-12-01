@@ -407,6 +407,25 @@ func TestExportLockAndAtomicWrite(t *testing.T) {
 		t.Fatalf("leftover temp files: %v", entries)
 	}
 
+	// Preserve existing symlinks by writing through to the symlink target.
+	symTarget := filepath.Join(dir, "real-ledger.csv")
+	if err := os.WriteFile(symTarget, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	symLink := filepath.Join(dir, "link-ledger.csv")
+	if err := os.Symlink(symTarget, symLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAtomic(symLink, []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(symLink); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("writeAtomic replaced symlink with regular file: %v", err)
+	}
+	if got := string(read(t, symTarget)); got != "new\n" {
+		t.Fatalf("symlink target content = %q, want new", got)
+	}
+
 	rel, locked, err := acquireExportLock(dir)
 	if err != nil || !locked {
 		t.Fatalf("first lock failed: locked=%v err=%v", locked, err)

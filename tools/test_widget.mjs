@@ -482,10 +482,12 @@ test("settingsPage renders all 9 page rows and 2 multi-provider Lock Screen rows
   });
 });
 
-test("iCloud eviction downloads settings/state and never overwrites unreadable state", async () => {
+test("iCloud eviction downloads settings/state and never overwrites unreadable state or repeats side effects", async () => {
   const { events, files } = await runWidget({
     data: SAMPLE,
-    settings: { checkUpdates: false },
+    settings: {
+      notifyReset: true, notifyHigh: true, highAt: 30, weeklyReminder: true, calendarReset: true, checkUpdates: false,
+    },
     fileExists: (p, map) => p === "/icloud/ai-usage-state.json" || map.has(p),
     onDownload: (p, map) => {
       if (p === "/icloud/ai-usage-state.json") map.delete(p); // readString returns null (evicted/failed)
@@ -494,6 +496,9 @@ test("iCloud eviction downloads settings/state and never overwrites unreadable s
   assert.ok(events.downloaded.includes("/icloud/ai-usage-settings.json"));
   assert.ok(events.downloaded.includes("/icloud/ai-usage-state.json"));
   assert.equal(files.has("/icloud/ai-usage-state.json"), false, "evicted state must not be overwritten with {}");
+  assert.equal(events.notifications.length, 0, "must not fire notifications when state failed to load");
+  assert.equal(events.reminders.length, 0, "must not create reminders when state failed to load");
+  assert.equal(events.calendarEvents.length, 0, "must not create calendar events when state failed to load");
 });
 
 test("sideEffects prevents null-reset spam, skips past calendar events, and cancels orphaned resets", async () => {
