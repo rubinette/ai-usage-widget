@@ -37,7 +37,7 @@ func check(path string, now time.Time) int {
 		fmt.Println("[!!] 讀不到小工具資料 ai-usage.json：" + err.Error())
 		return 1
 	}
-	age := now.Sub(generated).Minutes()
+	age := max(0.0, now.Sub(generated).Minutes())
 	mark := "[OK] "
 	if age >= 12 {
 		mark = "[!!] "
@@ -52,10 +52,13 @@ func check(path string, now time.Time) int {
 	}
 	if len(d.Limits) > 0 {
 		fmt.Println("[OK] Claude 額度：" + percents(d.Limits))
+		if mins := limitCacheAgeMin(d.Limits, generated); mins > 0 {
+			fmt.Printf("[--] Claude 額度沿用 %d 分鐘前的快取（上次查詢失敗）\n", mins)
+		}
 	} else {
 		fmt.Println("[--] 這次沒讀到 Claude 額度（見上方 claude CLI 項目）")
 	}
-	var read, failed []string
+	var read, failed, cachedMsgs []string
 	for _, o := range d.Others {
 		if len(o.Limits) == 0 {
 			failed = append(failed, o.Name)
@@ -66,9 +69,15 @@ func check(path string, now time.Time) int {
 			name += " " + *o.Models
 		}
 		read = append(read, name+" "+percents(o.Limits))
+		if mins := limitCacheAgeMin(o.Limits, generated); mins > 0 {
+			cachedMsgs = append(cachedMsgs, fmt.Sprintf("[--] %s 額度沿用 %d 分鐘前的快取（上次查詢失敗）", name, mins))
+		}
 	}
 	if len(read) > 0 {
 		fmt.Println("[OK] 其他方案額度：" + strings.Join(read, "；"))
+	}
+	for _, msg := range cachedMsgs {
+		fmt.Println(msg)
 	}
 	for _, name := range failed {
 		fmt.Printf("[--] %s 這次沒讀到額度\n", name)

@@ -149,7 +149,5 @@ func (c *scanCache) save() {
 	if err := gob.NewEncoder(&buf).Encode(c.next); err != nil {
 		return
 	}
-	if os.WriteFile(c.path+".tmp", buf.Bytes(), 0o644) == nil {
-		os.Rename(c.path+".tmp", c.path)
-	}
+	_ = writeAtomic(c.path, buf.Bytes(), 0o644)
 }

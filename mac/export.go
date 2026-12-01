@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -57,11 +58,73 @@ func trimLogFile(path string, maxBytes, keepBytes int64) {
 	if idx := bytes.IndexByte(tail, '\n'); idx >= 0 && idx+1 < len(tail) {
 		tail = tail[idx+1:]
 	}
-	_ = os.WriteFile(path, tail, 0o644)
+	// Truncate the open log inode in place so launchd keeps writing to the same descriptor.
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(tail)
+	_ = f.Close()
+}
+
+func writeAtomic(path string, data []byte, perm os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func acquireExportLock(stateDir string) (release func(), locked bool, err error) {
+	f, err := os.OpenFile(filepath.Join(stateDir, "export.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, true, nil
 }
 
 func export(e env) error {
 	if e.state != "" {
+		release, locked, err := acquireExportLock(e.state)
+		if err != nil {
+			return err
+		}
+		if !locked {
+			fmt.Fprintln(os.Stderr, "export: another export is already running, skipping")
+			return nil
+		}
+		defer release()
 		trimLogFile(filepath.Join(e.state, "export.log"), exportLogMaxBytes, exportLogKeepBytes)
 	}
 	p := loadPrices(e)
@@ -377,18 +440,13 @@ func (s *scan) applyReply(r cachedClaudeReply) {
 		row[i] += n
 	}
 	row[4]++
-	if t.Before(s.start30) {
-		return
+	if !t.Before(s.start30) {
+		s.write1h += r.Write1h
+		s.write5m += r.Write5m
 	}
-	s.write1h += r.Write1h
-	s.write5m += r.Write5m
-	pr, ok := s.prices.base[r.Model]
+	pr, ok := lookupClaudePrice(r.Model, v[0]+v[2]+v[3], s.prices)
 	if !ok {
 		return
-	}
-	// Haiku 5.5 charges more for a request whose whole prompt (input + cache) is over the threshold.
-	if long, ok := s.prices.long[r.Model]; ok && s.prices.longAt > 0 && v[0]+v[2]+v[3] > s.prices.longAt {
-		pr = long
 	}
 	w1h := r.Write1h
 	w5m := max(0, v[2]-w1h)
@@ -464,7 +522,7 @@ func writeLedger(path string, rows *ordered[rowKey, counts]) error {
 		w.Write(rec)
 	}
 	w.Flush()
-	return os.WriteFile(path, b.Bytes(), 0o644)
+	return writeAtomic(path, b.Bytes(), 0o644)
 }
 
 // copyScripts puts the widget script into the Scriptable folder if it is missing there (Scriptable was set up after

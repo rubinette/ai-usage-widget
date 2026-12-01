@@ -290,6 +290,7 @@ func parseCodexUsage(line []byte, now time.Time) (*codexUsage, error) {
 		if err != nil {
 			continue
 		}
+		b.Tokens = max(int64(0), b.Tokens)
 		perDay[b.StartDate] += b.Tokens
 		if day.After(newest) {
 			newest = day
@@ -378,6 +379,7 @@ func parseAgyUsage(out string, now time.Time) []otherPlan {
 // otherLimit is one window of another tool's plan. It has no reset time while nothing is used, because an unused
 // window has none (agy prints 1970, or a rolling now + 5 hours), or when the time is before 2000.
 func otherLimit(label string, used int, resets, now time.Time) limit {
+	used = max(0, min(100, used))
 	x := limit{Label: label, Percent: used, Source: "cli", At: now.Format(minuteLayout)}
 	if used != 0 && resets.Year() >= 2000 {
 		x.Resets = ptr(resets.In(time.Local).Format(minuteLayout))

@@ -360,3 +360,24 @@ func TestFindCLIAndCLICommandFnmPATH(t *testing.T) {
 		t.Fatalf("cliCommand output = %q, want ok", out)
 	}
 }
+
+func TestOtherLimitClampingAndNegativeCodexTokens(t *testing.T) {
+	now := othersNow(t)
+	resets := now.Add(2 * time.Hour)
+	neg := otherLimit("5 小時", -5, resets, now)
+	if neg.Percent != 0 || neg.Resets != nil {
+		t.Fatalf("negative used should clamp to 0 and clear reset: %+v", neg)
+	}
+	over := otherLimit("5 小時", 130, resets, now)
+	if over.Percent != 100 || over.Resets == nil {
+		t.Fatalf("over-100 used should clamp to 100: %+v", over)
+	}
+	u, err := parseCodexUsage([]byte(`{"id":3,"result":{"dailyUsageBuckets":[{"startDate":"2026-11-29","tokens":-500},{"startDate":"2026-11-29","tokens":25}]}}`), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := u.Daily[len(u.Daily)-1]
+	if last[1] != int64(25) {
+		t.Fatalf("negative bucket token not clamped: %+v", last)
+	}
+}

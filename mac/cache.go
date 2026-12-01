@@ -115,8 +115,8 @@ func applyLastGood(e env, limits []limit, others []otherPlan, codex *codexUsage)
 	}
 
 	if dirty {
-		if b, err := json.MarshalIndent(cache, "", " "); err == nil && os.WriteFile(path+".tmp", b, 0o644) == nil {
-			os.Rename(path+".tmp", path)
+		if b, err := json.MarshalIndent(cache, "", " "); err == nil {
+			_ = writeAtomic(path, b, 0o644)
 		}
 	}
 	return limits, mergedOthers, codex

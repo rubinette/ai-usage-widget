@@ -34,10 +34,12 @@ func planLimits(e env) []limit {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, claude, "-p", "/usage", "--no-session-persistence")
-	if e.state != "" {
-		cmd.Dir = e.state
+	cmd, err := cliCommand(ctx, e.home, claude, "-p", "/usage", "--no-session-persistence")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "plan_limits:", err)
+		return []limit{}
 	}
+	defer os.RemoveAll(cmd.Dir)
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if err != nil && (ctx.Err() != nil || !errors.As(err, &exit)) {
@@ -46,7 +48,11 @@ func planLimits(e env) []limit {
 	}
 	limits := parseUsage(string(out), e.now)
 	if len(limits) == 0 {
-		fmt.Fprintf(os.Stderr, "plan_limits: no limits in /usage output (exit %d)\n", cmd.ProcessState.ExitCode())
+		code := -1
+		if cmd.ProcessState != nil {
+			code = cmd.ProcessState.ExitCode()
+		}
+		fmt.Fprintf(os.Stderr, "plan_limits: no limits in /usage output (exit %d)\n", code)
 		return []limit{}
 	}
 	return limits
@@ -80,7 +86,10 @@ func findCLI(home, name string) string {
 // ws is what Python's \s matches: ASCII and Unicode white space, including the narrow no-break space the CLI prints.
 const ws = `[\t-\r\x{1c}-\x{1f}\x{85}\p{Z}]`
 
-var usageLineRe = regexp.MustCompile(`^` + ws + `*Current (session|week \(([^)]+)\)): (\d+)% used(?: · resets (.+?)(?: \(([^)]+)\))?)?` + ws + `*$`)
+var (
+	usageLineRe = regexp.MustCompile(`^` + ws + `*Current (session|week \(([^)]+)\)): (\d+)% used(?: · resets (.+?)(?: \(([^)]+)\))?)?` + ws + `*$`)
+	ampmSpaceRe = regexp.MustCompile(`\s+(am|pm)\b`)
+)
 
 // Reset times as the CLI prints them, in the Mac's local time: "Dec 5 at 11:59pm", "Dec 5 at 3pm", "2:39am", "3pm".
 var resetLayouts = []struct {
@@ -105,32 +114,44 @@ func parseUsage(out string, now time.Time) []limit {
 		}
 		if m[4] != "" {
 			x.ResetsText = ptr(m[4])
-			x.Resets = resetTime(m[4], now)
+			x.Resets = resetTime(m[4], m[5], now)
 		}
 		limits = append(limits, x)
 	}
 	return limits
 }
 
-func resetTime(text string, now time.Time) *string {
-	text = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(text), " ", " "))
+func resetTime(text, tz string, now time.Time) *string {
+	loc := time.Local
+	if tz != "" {
+		if loaded, err := time.LoadLocation(tz); err == nil {
+			loc = loaded
+		}
+	}
+	text = strings.ToLower(strings.TrimSpace(text))
+	text = strings.ReplaceAll(text, "\u202f", "")
+	text = strings.ReplaceAll(text, "\u00a0", " ")
+	text = ampmSpaceRe.ReplaceAllString(text, "$1")
+	nowInLoc := now.In(loc)
 	for _, f := range resetLayouts {
-		t, err := time.ParseInLocation(f.layout, fmt.Sprintf("%d %s", now.Year(), text), time.Local)
+		t, err := time.ParseInLocation(f.layout, fmt.Sprintf("%d %s", nowInLoc.Year(), text), loc)
 		if err != nil {
 			continue
 		}
 		if f.dated {
-			if int(t.Month()) < int(now.Month())-6 { // December printing a January date
-				t = time.Date(now.Year()+1, t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
+			if int(t.Month()) < int(nowInLoc.Month())-6 { // December printing a January date
+				t = time.Date(nowInLoc.Year()+1, t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, loc)
+			} else if int(t.Month()) > int(nowInLoc.Month())+6 { // January printing a just-expired December date
+				t = time.Date(nowInLoc.Year()-1, t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, loc)
 			}
 		} else {
-			y, mo, d := now.Date()
+			y, mo, d := nowInLoc.Date()
 			h, mi := t.Hour(), t.Minute()
-			if t = time.Date(y, mo, d, h, mi, 0, 0, time.Local); t.Before(now.Truncate(time.Microsecond)) {
-				t = time.Date(y, mo, d+1, h, mi, 0, 0, time.Local) // already past today: tomorrow's
+			if t = time.Date(y, mo, d, h, mi, 0, 0, loc); t.Before(nowInLoc.Truncate(time.Microsecond)) {
+				t = time.Date(y, mo, d+1, h, mi, 0, 0, loc) // already past today: tomorrow's
 			}
 		}
-		return ptr(t.Format(minuteLayout))
+		return ptr(t.In(time.Local).Format(minuteLayout))
 	}
 	return nil
 }

@@ -292,3 +292,50 @@ func TestRunStatusWatch(t *testing.T) {
 		t.Fatalf("unexpected watchLoop output:\nout=%q\nerr=%q", out.String(), errBuf.String())
 	}
 }
+
+func TestStatusPaceAtAnchorWeeklyAndCacheBadge(t *testing.T) {
+	now := othersNow(t) // 2026-11-30T15:04:05+08:00
+	if windowHours("每週 Sonnet only") != 168 {
+		t.Fatalf("windowHours('每週 Sonnet only') = %v", windowHours("每週 Sonnet only"))
+	}
+	if got := titlePlan("組織"); got != "組織" {
+		t.Fatalf("titlePlan non-ASCII = %q", got)
+	}
+
+	// Weekly 2% warmup (3.36h) suppresses early 1% spike at 0.5h used.
+	earlyWeek := limit{Label: "每週", Percent: 1, At: "2026-11-30T15:00+08:00", Resets: ptr("2026-12-07T14:30+08:00")}
+	if p, ok := pacePercent(earlyWeek, now); ok {
+		t.Fatalf("expected early weekly pace to be suppressed, got %d%%", p)
+	}
+
+	// Pace anchored on x.At: Mac slept 2h after snapshot, reset is in 4h from x.At (1h used of 5h -> 150%).
+	dir := t.TempDir()
+	cachedPath := filepath.Join(dir, "cached.json")
+	doc := `{
+		"generated": "2026-11-30T15:00:05+08:00",
+		"range": ["2026-11-01", "2026-11-30"],
+		"limits": [{"label": "5 小時", "percent": 30, "at": "2026-11-30T14:00+08:00", "resets": "2026-11-30T18:00+08:00"}],
+		"others": []
+	}`
+	if err := os.WriteFile(cachedPath, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errBuf bytes.Buffer
+	if code := runStatusTo([]string{cachedPath}, now, &out, &errBuf); code != 0 {
+		t.Fatalf("status exit=%d", code)
+	}
+	if !strings.Contains(out.String(), "⚠ 照這速度約 150%") || !strings.Contains(out.String(), "（快取 60 分鐘前）") {
+		t.Fatalf("expected anchored 150%% pace and cache badge in output:\n%s", out.String())
+	}
+	out.Reset()
+	if code := runStatusTo([]string{"--json", cachedPath}, now, &out, &errBuf); code != 0 {
+		t.Fatalf("json exit=%d", code)
+	}
+	var rep statusJSONReport
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Pools[0].CachedMinutes != 60 || rep.Pools[0].Limits[0].PacePercent == nil || *rep.Pools[0].Limits[0].PacePercent != 150 {
+		t.Fatalf("unexpected cached json report: %+v", rep.Pools[0])
+	}
+}

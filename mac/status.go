@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 )
 
 type statusPool struct {
@@ -24,10 +25,11 @@ type statusPool struct {
 }
 
 type statusJSONPool struct {
-	Name   string            `json:"name"`
-	Models *string           `json:"models,omitempty"`
-	Plan   *string           `json:"plan,omitempty"`
-	Limits []statusJSONLimit `json:"limits"`
+	Name          string            `json:"name"`
+	Models        *string           `json:"models,omitempty"`
+	Plan          *string           `json:"plan,omitempty"`
+	CachedMinutes int               `json:"cached_minutes,omitempty"`
+	Limits        []statusJSONLimit `json:"limits"`
 }
 
 type statusJSONLimit struct {
@@ -189,12 +191,13 @@ func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 		path = filepath.Join(resolveWidgetDir(home), "ai-usage.json")
 	}
 
-	useColor := false
+	isTTY := false
 	if f, ok := stdout.(*os.File); ok {
-		if fi, err := f.Stat(); err == nil && (fi.Mode()&os.ModeCharDevice) != 0 && os.Getenv("NO_COLOR") == "" {
-			useColor = true
+		if fi, err := f.Stat(); err == nil && (fi.Mode()&os.ModeCharDevice) != 0 {
+			isTTY = true
 		}
 	}
+	useColor := isTTY && os.Getenv("NO_COLOR") == ""
 
 	if watchSec > 0 {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -214,7 +217,7 @@ func runStatusTo(args []string, now time.Time, stdout, stderr io.Writer) int {
 				return "", err
 			}
 			return formatStatus(d, t, provider, compact, useColor), nil
-		}, stdout, stderr, useColor, footer)
+		}, stdout, stderr, isTTY, footer)
 	}
 
 	d, err := readStatusDoc(path)
@@ -310,6 +313,9 @@ func windowHours(label string) float64 {
 	case "每週":
 		return 168
 	}
+	if strings.HasPrefix(label, "每週 ") {
+		return 168
+	}
 	if s, ok := strings.CutSuffix(label, " 小時"); ok {
 		if v, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil {
 			return v
@@ -329,12 +335,19 @@ func pacePercent(x limit, now time.Time) (int, bool) {
 		return 0, false
 	}
 	t, ok := parseTimestamp(*x.Resets)
-	if !ok {
+	if !ok || !t.After(now) {
 		return 0, false
 	}
-	left := t.Sub(now).Hours()
+	ref := now
+	if x.At != "" {
+		if at, ok := parseTimestamp(x.At); ok && !at.After(now) {
+			ref = at
+		}
+	}
+	left := t.Sub(ref).Hours()
 	used := h - left
-	if left <= 0 || used < 0.25 {
+	minUsed := max(0.25, h*0.02)
+	if left <= 0 || used < minUsed {
 		return 0, false
 	}
 	pct := effectiveLimitPct(x, now)
@@ -405,7 +418,30 @@ func titlePlan(s string) string {
 	if s == "" {
 		return ""
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	r := []rune(s)
+	return string(unicode.ToUpper(r[0])) + string(r[1:])
+}
+
+func limitCacheAgeMin(ls []limit, generated time.Time) int {
+	if generated.IsZero() {
+		return 0
+	}
+	oldest := 0
+	for _, x := range ls {
+		if x.At == "" {
+			continue
+		}
+		if at, ok := parseTimestamp(x.At); ok {
+			mins := int(math.Round(generated.Sub(at).Minutes()))
+			if mins > oldest {
+				oldest = mins
+			}
+		}
+	}
+	if oldest >= 10 {
+		return oldest
+	}
+	return 0
 }
 
 func statusPoolHeading(p statusPool) string {
@@ -448,7 +484,7 @@ func buildStatusJSON(d summary, now time.Time, provider string) statusJSONReport
 		if !matchPool(p, provider) {
 			continue
 		}
-		jp := statusJSONPool{Name: p.Name, Models: p.Models, Plan: p.Plan, Limits: []statusJSONLimit{}}
+		jp := statusJSONPool{Name: p.Name, Models: p.Models, Plan: p.Plan, CachedMinutes: limitCacheAgeMin(p.Limits, gen), Limits: []statusJSONLimit{}}
 		for _, x := range p.Limits {
 			jl := statusJSONLimit{
 				Label:            x.Label,
@@ -650,6 +686,7 @@ func formatStatus(d summary, now time.Time, provider string, compact, useColor b
 		}
 		poolCount++
 		title := statusPoolHeading(p)
+		cacheAge := limitCacheAgeMin(p.Limits, gen)
 		if len(p.Limits) == 0 {
 			fmt.Fprintf(&b, "  %s %s\n", padRight(title, 24), paint("2", "這次沒讀到額度"))
 			continue
@@ -665,6 +702,9 @@ func formatStatus(d summary, now time.Time, provider string, compact, useColor b
 			line := fmt.Sprintf("  %s %s %s %s  %s", padRight(nameCol, 24), padRight(x.Label, 11), pctStr, bar, paint("2", formatReset(x, now)))
 			if pace, ok := pacePercent(x, now); ok && pace >= 100 {
 				line += "  " + paint("31", fmt.Sprintf("⚠ 照這速度約 %d%%", pace))
+			}
+			if i == 0 && cacheAge > 0 {
+				line += "  " + paint("33", fmt.Sprintf("（快取 %d 分鐘前）", cacheAge))
 			}
 			b.WriteString(line + "\n")
 		}

@@ -393,3 +393,70 @@ func TestTrimLogFile(t *testing.T) {
 		t.Fatalf("trimmed log lost newest entry: %q", trimmed)
 	}
 }
+
+func TestExportLockAndAtomicWrite(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "ledger.csv")
+	if err := writeAtomic(target, []byte("ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(read(t, target)); got != "ok\n" {
+		t.Fatalf("writeAtomic = %q", got)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("leftover temp files: %v", entries)
+	}
+
+	rel, locked, err := acquireExportLock(dir)
+	if err != nil || !locked {
+		t.Fatalf("first lock failed: locked=%v err=%v", locked, err)
+	}
+	_, secondLocked, err := acquireExportLock(dir)
+	if err != nil || secondLocked {
+		t.Fatalf("contended lock should skip cleanly: locked=%v err=%v", secondLocked, err)
+	}
+	rel()
+	rel2, thirdLocked, err := acquireExportLock(dir)
+	if err != nil || !thirdLocked {
+		t.Fatalf("lock after release failed: locked=%v err=%v", thirdLocked, err)
+	}
+	rel2()
+}
+
+func TestClaudeMonthsMatchesRowCosts(t *testing.T) {
+	now := othersNow(t)
+	tmp := t.TempDir()
+	e := env{now: now, home: filepath.Join(tmp, "home"), state: filepath.Join(tmp, "state"), widget: filepath.Join(tmp, "widget"), days: 90}
+	proj := filepath.Join(e.home, ".claude/projects/proj-a")
+	bin := filepath.Join(e.home, ".local/bin")
+	for _, d := range []string{proj, bin, e.state, e.widget} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"claude", "codex", "agy"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", e.home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+
+	// Dated Haiku 4-5 with [1m] suffix and 1h cache write (2x) in Nov 2026.
+	line := `{"type":"assistant","timestamp":"2026-11-29T08:00:00Z","requestId":"req-dated","message":{"id":"msg-dated","model":"claude-haiku-4-5-20251001[1m]","usage":{"input_tokens":1000000,"output_tokens":0,"cache_creation_input_tokens":1000000,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_1h_input_tokens":1000000}}}}` + "\n"
+	if err := os.WriteFile(filepath.Join(proj, "session.jsonl"), []byte(line), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := export(e); err != nil {
+		t.Fatal(err)
+	}
+	b := read(t, filepath.Join(e.widget, "ai-usage.json"))
+	var s summary
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	// claude-haiku-4-5: 1M * $1 + 1M * $2 (1h write) = $3.00
+	if s.CostUSD != 3.0 || len(s.Costs.Months) != 1 || s.Costs.Months[0][1] != 3.0 {
+		t.Fatalf("CostUSD=%v Months=%+v, want 3.0", s.CostUSD, s.Costs.Months)
+	}
+}

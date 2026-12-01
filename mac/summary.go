@@ -151,28 +151,25 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 	min30, max0 := d(29), d(0)
 	for _, k := range s.rows.keys {
 		r := s.rows.m[k]
-		pr, hasPrice := s.prices.base[k.model]
-		if hasPrice {
+		var c, cn float64
+		var priced bool
+		if sc := s.rowCosts[k]; sc != nil && sc.tokens == r.tokens() {
+			c, cn, priced = sc.cost, sc.costNoCache, true
+		} else if pr, ok := lookupClaudePrice(k.model, 0, s.prices); ok {
+			c = (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*(pr[1]*(1-share1h)+pr[2]*share1h) + float64(r[3])*pr[3]) / 1e6
+			cn = (float64(r[0]+r[2]+r[3])*pr[0] + float64(r[1])*pr[4]) / 1e6
+			priced = true
+		}
+		if priced {
 			ym := k.day[:min(7, len(k.day))]
 			m := months[ym]
 			if m == nil {
 				m = &month{days: map[string]bool{}}
 				months[ym] = m
 			}
-			m.usd += (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*(pr[1]*(1-share1h)+pr[2]*share1h) + float64(r[3])*pr[3]) / 1e6
+			m.usd += c
 			m.days[k.day] = true
-		}
-		if k.day >= min30 && k.day <= max0 {
-			var c, cn float64
-			var priced bool
-			if sc := s.rowCosts[k]; sc != nil && sc.tokens == r.tokens() {
-				c, cn, priced = sc.cost, sc.costNoCache, true
-			} else if hasPrice {
-				c = (float64(r[0])*pr[0] + float64(r[1])*pr[4] + float64(r[2])*(pr[1]*(1-share1h)+pr[2]*share1h) + float64(r[3])*pr[3]) / 1e6
-				cn = (float64(r[0]+r[2]+r[3])*pr[0] + float64(r[1])*pr[4]) / 1e6
-				priced = true
-			}
-			if priced {
+			if k.day >= min30 && k.day <= max0 {
 				cost30 += c
 				costNoCache30 += cn
 				costDay[k.day] += c
