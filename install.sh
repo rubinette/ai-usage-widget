@@ -35,7 +35,7 @@ done
 
 if [ -d "$OLD_DEST" ] && [ "$OLD_DEST" != "$DEST" ]; then
   migrated=0
-  for f in usage-daily.csv antigravity-daily.csv api-prices.json; do
+  for f in usage-daily.csv antigravity-daily.csv api-prices.json gemini-prices.json; do
     if [ -f "$OLD_DEST/$f" ] && [ ! -f "$DEST/$f" ]; then
       cp -p "$OLD_DEST/$f" "$DEST/$f"
       migrated=1
@@ -75,24 +75,42 @@ else
   echo "資料夾出現後，背景匯出會在 5 分鐘內自動放好小工具腳本，不用重跑本腳本。"
 fi
 
+xml_escape() {
+  local s="$1"
+  s="${s//&/&amp;}"
+  s="${s//</&lt;}"
+  s="${s//>/&gt;}"
+  s="${s//\"/&quot;}"
+  s="${s//\'/&apos;}"
+  printf '%s' "$s"
+}
+
 file="$AGENTS/$PREFIX.export.plist"
+existing_env=""
+if [ -f "$file" ]; then
+  existing_env="$(plutil -extract EnvironmentVariables json -o - "$file" 2>/dev/null || true)"
+fi
+dest_xml="$(xml_escape "$DEST")"
 {
   echo '<?xml version="1.0" encoding="UTF-8"?>'
   echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
   echo '<plist version="1.0"><dict>'
   echo "  <key>Label</key><string>$PREFIX.export</string>"
   echo '  <key>ProgramArguments</key><array>'
-  echo "    <string>$DEST/$BIN</string>"
+  echo "    <string>${dest_xml}/${BIN}</string>"
   echo '    <string>export</string>'
   echo '  </array>'
   echo '  <key>RunAtLoad</key><true/>'
   echo '  <key>StartInterval</key><integer>300</integer>'
   echo '  <key>Nice</key><integer>10</integer>'
   echo '  <key>LowPriorityIO</key><true/>'
-  echo "  <key>StandardOutPath</key><string>$DEST/export.log</string>"
-  echo "  <key>StandardErrorPath</key><string>$DEST/export.log</string>"
+  echo "  <key>StandardOutPath</key><string>${dest_xml}/export.log</string>"
+  echo "  <key>StandardErrorPath</key><string>${dest_xml}/export.log</string>"
   echo '</dict></plist>'
 } > "$file"
+if [ -n "$existing_env" ]; then
+  plutil -replace EnvironmentVariables -json "$existing_env" "$file"
+fi
 plutil -lint "$file" >/dev/null
 if [ -z "${SKIP_LAUNCHCTL:-}" ]; then
   launchctl bootout "gui/$(id -u)/$PREFIX.export" 2>/dev/null || true

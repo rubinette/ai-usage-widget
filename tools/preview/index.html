@@ -27,11 +27,13 @@ const Q = new URLSearchParams(location.search);
 const SCREEN = Q.get("screen") || "402x874";
 const DARK = !!Q.get("dark");
 if (DARK && !Q.get("shot")) document.body.style.background = "#262422";
-const PHONES = { "320x568": [141, 292, 141, 311], "375x667": [148, 321, 148, 324], "375x812": [155, 329, 155, 345],
+const PHONES = { "320x568": [141, 292, 141, 311], "360x780": [155, 329, 155, 345], "375x667": [148, 321, 148, 324], "375x812": [155, 329, 155, 345],
   "390x844": [158, 338, 158, 354], "393x852": [158, 338, 158, 354], "402x874": [169, 360, 169, 359],
-  "414x736": [159, 348, 157, 357], "414x896": [169, 360, 169, 379], "430x932": [170, 364, 170, 382],
+  "414x736": [159, 348, 157, 357], "414x896": [169, 360, 169, 379], "428x926": [170, 364, 170, 382], "430x932": [170, 364, 170, 382],
   "466x678": [158, 340, 158, 340], "669x951": [158, 340, 158, 340] };  // iPhone Duo folded and unfolded: measured
+if (!PHONES[SCREEN]) throw new Error("Unknown screen: " + SCREEN);
 const [SMALL, MW, MH, LH] = PHONES[SCREEN];
+const cssPad = p => `${p[0]}px ${p[3]}px ${p[2]}px ${p[1]}px`;
 const SIZES = { small: [SMALL, SMALL], medium: [MW, MH], large: [MW, LH],
   // Lock screen (iPhone 402 pt): approximate.
   accessoryCircular: [72, 72], accessoryRectangular: [172, 76], accessoryInline: [240, 22] };  // measured on the iPhone (402 pt wide)
@@ -111,7 +113,7 @@ Object.assign(window, { Color, Font, Size, Point, Rect, Path, DrawContext, ListW
 function render(st, el, isRoot) {
   el.className = (el.className ? el.className + " " : "") + "stack " + (st.dir === "v" ? "v" : "h") + (st.center ? " center" : "");
   if (st.dir === "v" && st.center) el.style.alignItems = "center";
-  if (st.pad) el.style.padding = st.pad.map(x => x + "px").join(" ");
+  if (st.pad) el.style.padding = cssPad(st.pad);
   if (st.backgroundColor) el.style.background = st.backgroundColor.css;
   if (st.size) { if (st.size.width) { el.style.width = st.size.width + "px"; el.style.flexShrink = 0; }
     if (st.size.height) el.style.height = st.size.height + "px"; }
@@ -154,7 +156,8 @@ window.FileManager = { iCloud: () => ({ documentsDirectory: () => "/d", joinPath
     downloadFileFromiCloud: async () => {},
     // &theme=night|warm&transparent=1&dark=1 previews the settings; anything else reads the usage data.
     readString: p => p.endsWith("settings.json") ? JSON.stringify({ theme: Q.get("theme") || "default",
-      transparent: !!Q.get("transparent") }) : p.endsWith("state.json") ? "{}" : data }),
+      transparent: !!Q.get("transparent") }) : p.endsWith("state.json") ? "{}" : data,
+    writeString() {} }),
   local: () => ({ cacheDirectory: () => "/c", joinPath: (a, b) => a + "/" + b, fileExists: () => false, readString: () => null, writeString() {} }) };
 window.Device = { screenSize: () => new Size(...SCREEN.split("x").map(Number)), isPad: () => false, isPhone: () => true };
 window.Script = { name: () => "AI Token 用量", setWidget(w) { window.__w = w; }, complete() {} };
@@ -165,6 +168,7 @@ const fams = Q.get("only") ? [Q.get("only")] : Q.get("lock") ? ["accessoryCircul
   : ["small", "medium", "large"];
 if (Q.get("shot")) { document.body.style.cssText = "margin:0;padding:12px;background:#e6e3dc;display:inline-block";
   document.getElementById("grid").style.cssText = "display:block"; }
+const checks = [];
 for (const p of pages) for (const fam of fams) {
   window.config = { widgetFamily: fam, runsInWidget: true }; window.args = { widgetParameter: p };
   await import(blob + "#" + p + fam);
@@ -173,29 +177,36 @@ for (const p of pages) for (const fam of fams) {
   const cap = document.createElement("div"); cap.className = "cap"; cap.textContent = (p || "各家") + " · " + fam;
   const el = document.createElement("div"); el.className = "widget"; el.style.width = W + "px"; el.style.height = H + "px";
   el.style.background = (w.backgroundColor || new Color("#fff")).css;
-  if (w.backgroundGradient && w.backgroundGradient.colors.length) el.style.background =
-    `linear-gradient(${w.backgroundGradient.colors.map(c => c.css).join(",")})`;
+  if (w.backgroundGradient && w.backgroundGradient.colors.length) {
+    const locs = w.backgroundGradient.locations || [];
+    el.style.background = `linear-gradient(${w.backgroundGradient.colors.map((c, i) => c.css + (locs[i] != null ? " " + Math.round(locs[i] * 100) + "%" : "")).join(",")})`;
+  }
   if (w.backgroundStyle === "transparent") el.style.background = "linear-gradient(135deg,#8a7a6a,#4a5560)";
   if (fam.startsWith("accessory")) {  // lock screen look: wallpaper behind, white content
     el.style.background = "#3a3f4b"; el.style.borderRadius = fam === "accessoryCircular" ? "50%" : "10px";
     if (w.addAccessoryWidgetBackground) el.style.background = "#5a5f6b";
   }
   const inner = document.createElement("div"); inner.style.cssText = "width:100%;height:100%;box-sizing:border-box;display:flex;flex-direction:column";
-  render(w, inner, true); inner.style.padding = (w.pad || [16, 16, 16, 16]).map(x => x + "px").join(" ");
+  render(w, inner, true); inner.style.padding = cssPad(w.pad || [16, 16, 16, 16]);
   if (fam.startsWith("accessory")) inner.style.background = "transparent";
   el.appendChild(inner); cell.append(cap, el); document.getElementById("grid").appendChild(cell);
   if (Q.get("shot")) cap.style.display = "none";
+  checks.push({ el, inner, cap, w, H });
+}
+// Wait for web/system fonts before shrinking and measuring overflow (WidgetKit's minimumScaleFactor).
+await document.fonts.ready;
+for (const { el, inner, cap, w, H } of checks) {
   shrink(inner);
-  // A row wider than the content area: on the phone it spills past the padding and the widget's edges cut it off.
-  const box = inner.getBoundingClientRect(), [, pr, , pl] = w.pad || [16, 16, 16, 16];
+  const box = inner.getBoundingClientRect(), [pt, pl, pb, pr] = w.pad || [16, 16, 16, 16];
   const wide = Math.max(0, ...[...inner.querySelectorAll("*")].map(c => { const b = c.getBoundingClientRect();
     return Math.max(b.right - (box.right - pr), box.left + pl - b.left); }));
   if (!Q.get("shot") && wide > 0.5) { el.classList.add("over"); cap.textContent += "  ⚠ 寬了 " + Math.round(wide) + "px"; }
   const kids = [...inner.children].reduce((a, c) => a + c.getBoundingClientRect().height, 0);
-  if (!Q.get("shot") && (inner.scrollHeight > H + 1 || kids > H - (w.pad ? w.pad[0] + w.pad[2] : 32) + 1)) { el.classList.add("over"); cap.textContent += "  ⚠ 超出 " + Math.round(Math.max(inner.scrollHeight - H, kids - H + 24)) + "px"; }
+  const availH = H - (pt + pb);
+  if (!Q.get("shot") && (inner.scrollHeight > H + 1 || kids > availH + 1)) {
+    el.classList.add("over");
+    cap.textContent += "  ⚠ 超出 " + Math.round(Math.max(inner.scrollHeight - H, kids - availH)) + "px";
+  }
 }
-// Fonts can arrive after the first layout; shrink again once they have (WidgetKit's minimumScaleFactor).
-await document.fonts.ready;
-document.querySelectorAll(".widget > div").forEach(shrink);
 document.title = "done";
 </script>

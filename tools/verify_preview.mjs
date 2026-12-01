@@ -77,6 +77,7 @@ await new Promise(r => ws.addEventListener("open", r, { once: true }));
 
 let msgId = 0;
 const pending = new Map();
+let runtimeErrors = [];
 ws.addEventListener("message", ev => {
   const m = JSON.parse(ev.data);
   if (m.id && pending.has(m.id)) {
@@ -84,6 +85,14 @@ ws.addEventListener("message", ev => {
     pending.delete(m.id);
     if (m.error) reject(new Error(JSON.stringify(m.error)));
     else resolve(m.result);
+    return;
+  }
+  if (m.method === "Runtime.exceptionThrown") {
+    const d = m.params?.exceptionDetails;
+    runtimeErrors.push(d?.exception?.description || d?.text || "Runtime.exceptionThrown");
+  } else if (m.method === "Runtime.consoleAPICalled" && m.params?.type === "error") {
+    const msg = (m.params.args || []).map(a => a.value ?? a.description ?? "").join(" ");
+    runtimeErrors.push(msg || "console.error");
   }
 });
 const cdp = (method, params = {}) => new Promise((resolve, reject) => {
@@ -118,7 +127,8 @@ async function setFixedClock(iso) {
   clockScriptId = res.identifier;
 }
 
-async function runCheck(label, query) {
+async function runCheck(label, query, wantCount = null) {
+  runtimeErrors = [];
   await cdp("Page.navigate", { url: baseUrl + query });
   for (let i = 0; i < 80; i++) {
     const res = await cdp("Runtime.evaluate", {
@@ -127,7 +137,13 @@ async function runCheck(label, query) {
     });
     const v = res.result.value;
     if (v && v.title === "done") {
-      if (v.overs.length > 0) {
+      if (runtimeErrors.length > 0) {
+        console.error(`FAIL  ${label}: runtime errors=${runtimeErrors.length}`, runtimeErrors);
+        process.exitCode = 1;
+      } else if (wantCount !== null && v.count !== wantCount) {
+        console.error(`FAIL  ${label}: count=${v.count}, want=${wantCount}`);
+        process.exitCode = 1;
+      } else if (v.overs.length > 0) {
         console.error(`FAIL  ${label}: count=${v.count} overs=${v.overs.length}`, v.overs);
         process.exitCode = 1;
       } else {
@@ -142,20 +158,22 @@ async function runCheck(label, query) {
 
 try {
   await setFixedClock("2026-11-27T01:25:00+08:00");
+  for (const screen of ["320x568", "360x780", "375x667", "375x812", "402x874", "428x926", "466x678"]) {
+    await runCheck(`HOME fixed ${screen}`, `?data=sample.json&screen=${screen}`, 27);
+  }
   for (const screen of ["320x568", "375x667", "375x812", "402x874", "466x678"]) {
-    await runCheck(`HOME fixed ${screen}`, `?data=sample.json&screen=${screen}`);
-    await runCheck(`LOCK fixed ${screen}`, `?data=sample.json&lock=1&screen=${screen}`);
+    await runCheck(`LOCK fixed ${screen}`, `?data=sample.json&lock=1&screen=${screen}`, 12);
   }
   for (const screen of ["320x568", "402x874"]) {
-    for (const extra of ["dark=1", "theme=warm", "theme=night", "theme=warm&dark=1"]) {
-      await runCheck(`HOME fixed ${screen} (${extra})`, `?data=sample.json&screen=${screen}&${extra}`);
+    for (const extra of ["dark=1", "theme=warm", "theme=night", "theme=warm&dark=1", "transparent=1", "theme=night&transparent=1", "theme=warm&transparent=1"]) {
+      await runCheck(`HOME fixed ${screen} (${extra})`, `?data=sample.json&screen=${screen}&${extra}`, 27);
     }
   }
 
   await setFixedClock(null);
   for (const screen of ["320x568", "402x874"]) {
-    await runCheck(`HOME live  ${screen}`, `?data=sample.json&screen=${screen}`);
-    await runCheck(`LOCK live  ${screen}`, `?data=sample.json&lock=1&screen=${screen}`);
+    await runCheck(`HOME live  ${screen}`, `?data=sample.json&screen=${screen}`, 27);
+    await runCheck(`LOCK live  ${screen}`, `?data=sample.json&lock=1&screen=${screen}`, 12);
   }
 
   if (shots) {
