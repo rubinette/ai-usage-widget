@@ -1,5 +1,7 @@
 {
+ "active_days": 37,
  "antigravity": {
+  "active_days": 3,
   "best_streak": 2,
   "cost_nocache_usd": 0.37,
   "cost_usd": 0.13,
@@ -915,6 +917,7 @@
    "replies": 0,
    "total": 0
   },
+  "since": "2026-11-15",
   "streak": 2,
   "today": {
    "actual": 13500,
@@ -2911,6 +2914,7 @@
   "2026-11-01",
   "2026-11-30"
  ],
+ "since": "2026-03-10",
  "streak": 12,
  "today": {
   "actual": 4374,

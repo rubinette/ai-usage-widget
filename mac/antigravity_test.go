@@ -196,6 +196,9 @@ func TestExportAntigravityScanningAndLedger(t *testing.T) {
 	if got.Streak != 3 || got.BestStreak != 3 {
 		t.Fatalf("Streak=%d BestStreak=%d, want 3, 3", got.Streak, got.BestStreak)
 	}
+	if got.ActiveDays != 4 || got.Since != "2026-10-01" {
+		t.Fatalf("ActiveDays=%d Since=%q, want 4, \"2026-10-01\"", got.ActiveDays, got.Since)
+	}
 	// Top models in last 30 days: gemini-4-neon-xhigh (620+160+600=1380), gemini-4-hydrogen-high (1000), gemini-3.5-flash-lite (50), unknown (15)
 	if len(got.Models) != 4 || got.Models[0][0] != "gemini-4-neon-xhigh" || got.Models[0][1] != int64(1380) ||
 		got.Models[1][0] != "gemini-4-hydrogen-high" || got.Models[1][1] != int64(1000) {

@@ -33,6 +33,8 @@ type antigravityUsage struct {
 	Peak           int64    `json:"peak"`
 	Streak         int      `json:"streak"`
 	BestStreak     int      `json:"best_streak"`
+	ActiveDays     int      `json:"active_days"`
+	Since          string   `json:"since,omitempty"`
 	Models         [][2]any `json:"models"`
 	CostUSD        float64  `json:"cost_usd"`
 	CostNoCacheUSD float64  `json:"cost_nocache_usd"`
@@ -286,6 +288,7 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts], rowCosts
 		}
 	}
 
+	activeDays, since := ledgerSpan(perDay)
 	u := &antigravityUsage{
 		Daily:          [][2]any{},
 		Last30:         rangeTotals(rows, min30, max0),
@@ -293,6 +296,8 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts], rowCosts
 		Today:          rangeTotals(rows, max0, max0),
 		Lifetime:       lifetime,
 		Peak:           peak,
+		ActiveDays:     activeDays,
+		Since:          since,
 		Models:         [][2]any{},
 		CostUSD:        round(cost30, 2),
 		CostNoCacheUSD: round(costNoCache30, 2),
@@ -306,9 +311,7 @@ func summarizeAntigravity(now time.Time, rows *ordered[rowKey, counts], rowCosts
 	}
 
 	u.Daily = calendarSeries(now, perDay)
-	for perDay[d(u.Streak)] > 0 {
-		u.Streak++
-	}
+	u.Streak = currentStreak(now, perDay)
 	u.BestStreak = bestStreak(perDay)
 	for n := 29; n >= 0; n-- {
 		day := d(n)

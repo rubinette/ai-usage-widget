@@ -49,6 +49,8 @@ type summary struct {
 	Calendar       [][2]any          `json:"calendar"`
 	BestStreak     int               `json:"best_streak"`
 	Streak         int               `json:"streak"`
+	ActiveDays     int               `json:"active_days"`     // distinct ledger days with tokens > 0
+	Since          string            `json:"since,omitempty"` // earliest YYYY-MM-DD ledger day with tokens > 0
 	Lifetime       int64             `json:"lifetime"` // every ledger day's tokens, cache included
 	Peak           int64             `json:"peak"`     // the largest one-day sum of those tokens
 	CostUSD        float64           `json:"cost_usd"`
@@ -105,6 +107,36 @@ func bestStreak(perDay map[string]int64) int {
 	return best
 }
 
+// currentStreak counts consecutive active days ending today, or ending yesterday when today has no usage yet.
+func currentStreak(now time.Time, perDay map[string]int64) int {
+	offset := 0
+	if perDay[dayAgo(now, 0)] <= 0 {
+		if perDay[dayAgo(now, 1)] <= 0 {
+			return 0
+		}
+		offset = 1
+	}
+	n := 0
+	for perDay[dayAgo(now, offset+n)] > 0 {
+		n++
+	}
+	return n
+}
+
+// ledgerSpan returns the count of active days (tokens > 0) and the earliest active YYYY-MM-DD date.
+func ledgerSpan(perDay map[string]int64) (activeDays int, since string) {
+	for day, tok := range perDay {
+		if tok <= 0 {
+			continue
+		}
+		activeDays++
+		if since == "" || day < since {
+			since = day
+		}
+	}
+	return activeDays, since
+}
+
 func summarize(e env, s *scan, meta priceMeta) summary {
 	d := func(n int) string { return dayAgo(e.now, n) }
 	total := func(lo, hi string) totals { return rangeTotals(&s.rows, lo, hi) }
@@ -115,20 +147,18 @@ func summarize(e env, s *scan, meta priceMeta) summary {
 		sum.Daily = append(sum.Daily, dayUse{d(n), x.Actual, x.Cache})
 	}
 
-	perDay, active, dayTokens := map[string]int64{}, map[string]bool{}, map[string]int64{}
+	perDay, dayTokens := map[string]int64{}, map[string]int64{}
 	for _, k := range s.rows.keys {
 		r := s.rows.m[k]
 		perDay[k.day] += r[0] + r[1]
 		dayTokens[k.day] += r.tokens()
 		sum.Lifetime += r.tokens()
-		active[k.day] = true
 	}
 	for _, n := range dayTokens {
 		sum.Peak = max(sum.Peak, n)
 	}
-	for active[d(sum.Streak)] {
-		sum.Streak++
-	}
+	sum.Streak = currentStreak(e.now, dayTokens)
+	sum.ActiveDays, sum.Since = ledgerSpan(dayTokens)
 	// Half a year of daily actual use for the calendar heat map (the ledger keeps days whose transcripts are gone),
 	// and the longest run of active days ever recorded.
 	sum.Calendar = calendarSeries(e.now, perDay)

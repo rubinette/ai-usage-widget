@@ -27,7 +27,7 @@ const BASE_COLORS = {
 const C = Object.assign({}, BASE_COLORS);
 
 // ---------- 設定（存在 iCloud 的 Scriptable 資料夾，App 與小工具共用；在 App 裡執行腳本即可修改） ----------
-const VERSION = "2026.12.1.3";
+const VERSION = "2026.12.9";
 const REPO = "rubinette/ai-usage-widget";  // forked from zeuikli/claude-usage-widget
 const SETTINGS_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-settings.json");
 const STATE_PATH = fm.joinPath(fm.documentsDirectory(), "ai-usage-state.json");
@@ -491,7 +491,8 @@ function limitRow(w, x, width) {
 //   actual30, cacheShare           tokens without cache and the cache's % of last30, or null with no split (Codex)
 //   latest                         the newest day's tile: { label, total, sub }
 //   bars, heat                     [date, tokens] for the last 30 days and for up to half a year, ending at the newest day
-//   lifetime, peak, streak, best   null when the source leaves them out (an older Mac, or OpenAI's statistics)
+//   lifetime, lifetimeSub          cumulative tokens and coverage scope (active days + since date, or account-wide for Codex)
+//   peak, streak, best             null when the source leaves them out (an older Mac, or OpenAI's statistics)
 //   plan                           { name, limits: 5 小時 and 每週 } for the footer, or null
 const CODEX = "#9a7fe0";        // not Claude's orange, nor the green / amber / red that mean limit levels
 const ANTIGRAVITY = "#2e9e9b";  // teal, distinct from Claude's terracotta and Codex's purple
@@ -505,6 +506,29 @@ function splitTotals(L, P, T) {
   const lt = L?.total || 0, la = L?.actual || 0, lc = L?.cache || 0, pt = P?.total || 0, tt = T?.total || 0, tc = T?.cache || 0;
   return { last30: lt, prev30: pt, actual30: la, cacheShare: lt ? Math.round(lc / lt * 1000) / 10 : 0,
     latest: { label: "今天", total: tt, sub: tt ? "快取 " + fmt(tc) : "今天還沒用" } };
+}
+function formatSince(since, latestDate) {
+  if (typeof since !== "string" || since.length < 10) return "";
+  const latestYear = latestDate ? String(latestDate).slice(0, 4) : "";
+  if (latestYear && since.slice(0, 4) !== latestYear) {
+    return since.slice(2, 4) + "/" + Number(since.slice(5, 7)) + " 起";
+  }
+  return md(since) + " 起";
+}
+function ledgerLifetimeSub(activeDays, since, heat, latestDate) {
+  let count = activeDays, start = since;
+  if ((count == null || !start) && Array.isArray(heat) && heat.length) {
+    const nz = heat.filter(x => x[1] > 0);
+    if (nz.length && nz[0][0] > heat[0][0]) {
+      count = nz.length;
+      start = nz[0][0];
+    } else if (nz.length) {
+      return "本機帳本";
+    }
+  }
+  if (!count) return "還沒有紀錄";
+  const sinceText = formatSince(start, latestDate);
+  return sinceText ? count + " 天・" + sinceText : count + " 天紀錄";
 }
 function usageLayout(w, d, family, u) {
   const cw = contentWidth(family), color = new Color(u.hex);
@@ -521,15 +545,15 @@ function usageLayout(w, d, family, u) {
     w.addSpacer();
     addImg(w, bars(heights, color, cw, 22), cw, 22);
     w.addSpacer(6);
-    label(w, "累計 " + known(u.lifetime, fmt) + "・連續 " + days(u.streak), 9, C.dim);
+    label(w, "累計 " + known(u.lifetime, fmt) + "・連用 " + days(u.streak), 9, C.dim);
     return;
   }
   const vs = change(u.last30, u.prev30);
-  w.addSpacer(S(6, 10));
+  w.addSpacer(S(6, 8));
   tiles(w, [
     ["近 30 天總量", fmt(u.last30), vs ? "比前 30 天 " + vs : "前 30 天沒用", color],
     [u.latest.label, fmt(u.latest.total), u.latest.sub, color],
-    ["累計", known(u.lifetime, fmt), "連續 " + days(u.streak), color],
+    ["累計", known(u.lifetime, fmt), u.lifetimeSub || "–", color],
   ], cw);
   const n = u.bars.length - 1;
   const chartTicks = u.bars.length ? [...new Set([0, n >> 1, n])].map(i => [i, md(u.bars[i][0])]) : undefined;
@@ -537,7 +561,7 @@ function usageLayout(w, d, family, u) {
   const footer = size => {
     const r = w.addStack();
     r.centerAlignContent();
-    if (!u.plan) return label(r, "單日最高 " + known(u.peak, fmt) + "・最長連續 " + days(u.best), size, C.dim);
+    if (!u.plan) return label(r, "單日最高 " + known(u.peak, fmt) + "・連用 " + days(u.streak) + "・最長 " + days(u.best), size, C.dim);
     label(r, "單日最高 " + known(u.peak, fmt), size, C.dim);
     u.plan.limits.forEach((x, i) => {
       label(r, (i ? "｜" : "・" + u.plan.name + " ") + x.label + " ", size, C.dim);
@@ -552,16 +576,27 @@ function usageLayout(w, d, family, u) {
     w.addSpacer();
     return;
   }
-  w.addSpacer(12);
+  w.addSpacer(8);
   const sec = w.addStack();
   sec.centerAlignContent();
   label(sec, "每日總用量", 12, C.dim, "bold");
   sec.addSpacer();
   label(sec, u.actual30 != null ? "實際 " + fmt(u.actual30) + "・快取 " + u.cacheShare + "%"
     : vs ? "前 30 天 " + vs : "最長 " + days(u.best), 10, C.dim);
-  w.addSpacer(6);
-  chart(50);
+  w.addSpacer(4);
+  chart(40);
   w.addSpacer();
+  const calHead = w.addStack();
+  calHead.centerAlignContent();
+  label(calHead, "半年紀錄", 11, C.dim, "bold");
+  if (u.streak != null || u.best != null) {
+    calHead.addSpacer();
+    const streakParts = [];
+    if (u.streak != null) streakParts.push("連用 " + days(u.streak));
+    if (u.best != null) streakParts.push("最長 " + days(u.best));
+    label(calHead, streakParts.join("・"), 10, C.dim);
+  }
+  w.addSpacer(3);
   const img = calendarGrid(u.heat, 26, cw, 2, true, u.hex);
   addImg(w, img, cw, img.size.height);
   w.addSpacer();
@@ -571,7 +606,9 @@ function usagePage(w, d, family) {
   usageLayout(w, d, family, {
     name: "Claude", hex: "#d97757", ...splitTotals(d.last30, d.prev30, d.today),
     bars: d.daily.map(x => [x.date, x.actual + x.cache]), heat: d.calendar,
-    lifetime: d.lifetime, peak: d.peak, streak: d.streak, best: d.best_streak, plan: usagePlan("Claude", d.limits),
+    lifetime: d.lifetime,
+    lifetimeSub: d.lifetime == null ? "–" : ledgerLifetimeSub(d.active_days, d.since, d.calendar, d.range?.[1]),
+    peak: d.peak, streak: d.streak, best: d.best_streak, plan: usagePlan("Claude", d.limits),
   });
 }
 // Codex：OpenAI's daily statistics for the whole account. They lag a day or two and split days by UTC,
@@ -588,7 +625,8 @@ function codexPage(w, d, family) {
   usageLayout(w, d, family, {
     name: "Codex", hex: CODEX, last30: sum(last), prev30: sum(x.daily.slice(-60, -30)), actual30: null, cacheShare: null,
     latest: { label: date === d.range[1] ? "今天" : "最新一天", total, sub: md(date) }, bars: last, heat: x.daily,
-    lifetime: x.lifetime, peak: x.peak, streak: x.streak, best: x.best_streak, plan: gpt ? usagePlan("ChatGPT", gpt.limits) : null,
+    lifetime: x.lifetime, lifetimeSub: x.lifetime != null ? "全帳號統計" : "–",
+    peak: x.peak, streak: x.streak, best: x.best_streak, plan: gpt ? usagePlan("ChatGPT", gpt.limits) : null,
   });
 }
 // Antigravity：local transcripts plus the Mac's ledger, by local day.
@@ -602,7 +640,9 @@ function antigravityPage(w, d, family) {
   const pool = busiestPool((d.others || []).filter(o => o.name === "Antigravity" && (o.limits || []).length));
   usageLayout(w, d, family, {
     name: "Antigravity", hex: ANTIGRAVITY, ...splitTotals(x.last30, x.prev30, x.today), bars: x.daily.slice(-30), heat: x.daily,
-    lifetime: x.lifetime, peak: x.peak, streak: x.streak, best: x.best_streak,
+    lifetime: x.lifetime,
+    lifetimeSub: x.lifetime == null ? "–" : ledgerLifetimeSub(x.active_days, x.since, x.daily, d.range?.[1]),
+    peak: x.peak, streak: x.streak, best: x.best_streak,
     plan: pool ? usagePlan(pool.models || "Antigravity", pool.limits) : null,
   });
 }
@@ -1528,7 +1568,7 @@ async function appPage(initialData) {
       metricRow(x.label, sub || undefined, p + "%", valSub, { valueColor: limitColor(p), subColor: dep ? BASE_COLORS.bad : undefined });
     });
   };
-  const renderSplitRows = (L, T, prev, lifetime, peak, streak, best, vsReplies) => {
+  const renderSplitRows = (L, T, prev, lifetime, peak, streak, best, vsReplies, lifeSub) => {
     const lt = L?.total || 0, la = L?.actual || 0, lc = L?.cache || 0, pt = prev?.total || 0;
     const vs = change(lt, pt);
     const cacheShare = lt ? Math.round(lc / lt * 1000) / 10 : 0;
@@ -1538,7 +1578,7 @@ async function appPage(initialData) {
     metricRow(vsReplies ? "輸出（含思考）" : "輸出", "今天 " + fmt(T?.output || 0), fmt(L?.output || 0), undefined);
     if (!vsReplies || (L?.cache_write || 0) > 0) metricRow("快取寫入", "今天 " + fmt(T?.cache_write || 0), fmt(L?.cache_write || 0), undefined);
     metricRow("快取讀取", "今天 " + fmt(T?.cache_read || 0) + "・快取占比 " + cacheShare + "%", fmt(L?.cache_read || 0), undefined);
-    metricRow("累計與紀錄", "單日最高 " + fmt(peak || 0) + "・連續 " + (streak || 0) + " 天（最長 " + (best || 0) + " 天）", fmt(lifetime || 0), undefined);
+    metricRow("累計與紀錄", "單日最高 " + fmt(peak || 0) + "・連用 " + (streak || 0) + " 天（最長 " + (best || 0) + " 天）", fmt(lifetime || 0), lifeSub || undefined);
   };
   const renderCostSections = (c, total, noCache, plan, color) => {
     if (!c) return;
@@ -1605,7 +1645,7 @@ async function appPage(initialData) {
       if (cx.daily && cx.daily.length) {
         const c30 = cx.daily.slice(-30).reduce((s, v) => s + v[1], 0);
         const [lastD, lastT] = cx.daily[cx.daily.length - 1];
-        const sub = "最新 " + md(lastD) + " " + fmt(lastT) + (cx.streak != null ? "・連續 " + cx.streak + " 天" : "");
+        const sub = "最新 " + md(lastD) + " " + fmt(lastT) + (cx.streak != null ? "・連用 " + cx.streak + " 天" : "");
         metricRow("Codex", sub, fmt(c30), cx.lifetime != null ? "累計 " + fmt(cx.lifetime) : "明細 ›",
           { valueColor: new Color(CODEX), onSelect: () => { view = "codex"; } });
       } else {
@@ -1639,7 +1679,8 @@ async function appPage(initialData) {
     renderLimitSection("Claude 方案額度", data.limits || [], "這次沒讀到 Claude 額度", data);
     const rangeLbl = data.range && data.range.length === 2 ? md(data.range[0]) + "～" + md(data.range[1]) : "近 30 天";
     header("近 30 天 Token 明細（" + rangeLbl + "）");
-    renderSplitRows(data.last30, data.today, data.prev30, data.lifetime, data.peak, data.streak, data.best_streak, false);
+    renderSplitRows(data.last30, data.today, data.prev30, data.lifetime, data.peak, data.streak, data.best_streak, false,
+      ledgerLifetimeSub(data.active_days, data.since, data.calendar, data.range?.[1]));
     renderCostSections(data.costs, data.cost_usd || 0, data.cost_nocache_usd || 0, SETTINGS.planUSD || 100, BASE_COLORS.actual);
   };
   const renderCodex = () => {
@@ -1662,7 +1703,7 @@ async function appPage(initialData) {
     const peak = cx.peak != null ? fmt(cx.peak) : "–";
     const streak = cx.streak != null ? cx.streak + " 天" : "–";
     const best = cx.best_streak != null ? cx.best_streak + " 天" : "–";
-    metricRow("累計與紀錄", "單日最高 " + peak + "・連續 " + streak + "（最長 " + best + "）", life, undefined);
+    metricRow("累計與紀錄", "單日最高 " + peak + "・連用 " + streak + "（最長 " + best + "）", life, cx.lifetime != null ? "全帳號統計" : undefined);
     header("近 7 天每日用量");
     cx.daily.slice(-7).reverse().forEach(([day, tok]) => metricRow(day, day === data.range?.[1] ? "今天" : undefined, fmt(tok), undefined));
     const months = {};
@@ -1692,7 +1733,8 @@ async function appPage(initialData) {
       return action(ax ? "還沒有 Antigravity 用量" : "沒找到 Antigravity", ax ? "這台 Mac 還沒有可統計的本機對話紀錄。" : "裝好 agy CLI 並使用後就會出現。", () => {});
     }
     header("近 30 天 Token 明細（本機 agy CLI）");
-    renderSplitRows(ax.last30, ax.today, ax.prev30, ax.lifetime, ax.peak, ax.streak, ax.best_streak, true);
+    renderSplitRows(ax.last30, ax.today, ax.prev30, ax.lifetime, ax.peak, ax.streak, ax.best_streak, true,
+      ledgerLifetimeSub(ax.active_days, ax.since, ax.daily, data.range?.[1]));
     if ((ax.models || []).length) {
       header("近 30 天各模型 Token 排行");
       const sumTok = ax.last30?.total || ax.models.reduce((s, x) => s + x[1], 0);

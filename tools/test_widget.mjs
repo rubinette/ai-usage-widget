@@ -880,6 +880,81 @@ test("appPage opens page-specific script on matching provider tab, reloads iClou
   });
 });
 
+test("lifetime scope subtitle, 半年紀錄 heatmap header, cross-year formatting, and legacy fallback", async () => {
+  // Claude Large / Medium / Small
+  const claudeLarge = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量・Claude", widgetFamily: "large" });
+  const claudeLargeTexts = collectTexts(claudeLarge.events.widget);
+  assert.ok(claudeLargeTexts.includes("54 天・8/28 起"), claudeLargeTexts.join(" | "));
+  assert.ok(claudeLargeTexts.includes("半年紀錄"), claudeLargeTexts.join(" | "));
+  assert.ok(claudeLargeTexts.includes("連用 27 天・最長 27 天"), claudeLargeTexts.join(" | "));
+  assert.ok(!claudeLargeTexts.some(t => t.includes("連續")), claudeLargeTexts.join(" | "));
+
+  const claudeMed = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量・Claude", widgetFamily: "medium" });
+  assert.ok(collectTexts(claudeMed.events.widget).includes("54 天・8/28 起"));
+
+  const claudeSmall = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量・Claude", widgetFamily: "small" });
+  assert.ok(collectTexts(claudeSmall.events.widget).some(t => t.includes("連用 27 天")));
+
+  // Antigravity & Codex
+  const agyMed = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量・Antigravity", widgetFamily: "medium" });
+  assert.ok(collectTexts(agyMed.events.widget).includes("53 天・9/27 起"));
+
+  const codexLarge = await runWidget({ data: SAMPLE, scriptName: "AI Token 用量・Codex", widgetFamily: "large" });
+  const codexTexts = collectTexts(codexLarge.events.widget);
+  assert.ok(codexTexts.includes("全帳號統計"), codexTexts.join(" | "));
+  assert.ok(codexTexts.includes("連用 57 天・最長 57 天"), codexTexts.join(" | "));
+
+  // Cross-year since ("2025-10-29" with range[1] = "2026-11-26") -> "54 天・25/10 起"
+  const crossYear = clone(SAMPLE);
+  crossYear.since = "2025-10-29";
+  const crossRes = await runWidget({ data: crossYear, scriptName: "AI Token 用量・Claude", widgetFamily: "medium" });
+  assert.ok(collectTexts(crossRes.events.widget).includes("54 天・25/10 起"));
+
+  // Legacy Mac JSON without active_days / since:
+  // 1) calendar[0][1] === 0 -> derives "54 天・8/28 起"
+  const legacyZeroStart = clone(SAMPLE);
+  delete legacyZeroStart.active_days;
+  delete legacyZeroStart.since;
+  const legacyRes1 = await runWidget({ data: legacyZeroStart, scriptName: "AI Token 用量・Claude", widgetFamily: "medium" });
+  assert.ok(collectTexts(legacyRes1.events.widget).includes("54 天・8/28 起"));
+
+  // 2) calendar[0][1] > 0 -> falls back to "本機帳本"
+  const legacyFullStart = clone(legacyZeroStart);
+  legacyFullStart.calendar[0][1] = 100;
+  const legacyRes2 = await runWidget({ data: legacyFullStart, scriptName: "AI Token 用量・Claude", widgetFamily: "medium" });
+  assert.ok(collectTexts(legacyRes2.events.widget).includes("本機帳本"));
+
+  // In-app Claude / Codex / Antigravity views show "連用" and cumulative scope subtitle
+  const flatText = t => t.rows.flatMap(r => r.cells.flatMap(c => [c.title, c.sub].filter(Boolean))).join(" | ");
+  await runWidget({
+    data: SAMPLE,
+    runsInWidget: false,
+    runsInApp: true,
+    settings: { checkUpdates: false },
+    onSettingsTable: async t => {
+      const switchTab = async lbl => {
+        const b = t.rows[0].cells.find(c => c.kind === "button" && c.title.replace(/^● /, "") === lbl);
+        assert.ok(b, `missing nav button ${lbl}`);
+        await b.onTap();
+      };
+      await switchTab("Claude");
+      const cl = flatText(t);
+      assert.ok(cl.includes("連用 27 天") && cl.includes("54 天・8/28 起"), cl);
+      assert.ok(!cl.includes("連續"), cl);
+
+      await switchTab("Codex");
+      const cx = flatText(t);
+      assert.ok(cx.includes("連用 57 天") && cx.includes("全帳號統計"), cx);
+      assert.ok(!cx.includes("連續"), cx);
+
+      await switchTab("Agy");
+      const ag = flatText(t);
+      assert.ok(ag.includes("連用 14 天") && ag.includes("53 天・9/27 起"), ag);
+      assert.ok(!ag.includes("連續"), ag);
+    },
+  });
+});
+
 let passed = 0;
 for (const t of tests) {
   try {

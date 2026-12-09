@@ -1,5 +1,15 @@
 # 更新紀錄
 
+## 2026.12.9（釐清累計範圍與連用天數、跨午夜連用修正）
+
+- **Mac 端匯出帳本涵蓋範圍與跨午夜連用天數（`mac/summary.go`、`mac/antigravity.go`、`mac/export_test.go`、`mac/antigravity_test.go`）**：
+  - `summary` 與 `antigravity` 新增 `active_days`（帳本中實際有消耗的總天數）與 `since`（帳本最早有紀錄的日期 `YYYY-MM-DD`，無紀錄時省略），由共用的 `ledgerSpan()` 計算並同步更新 `full`／`fallback` golden fixture。
+  - 抽出共用的 `currentStreak()` 計算 Claude 與 Antigravity 的連續使用天數：今天尚未有紀錄時沿用截至昨天的連續天數，昨天也沒用才歸零，不再一過午夜就歸零。
+- **iPhone 小工具與 App 內總覽／明細釐清累計口徑（`ios/AI Token 用量.js`、`VERSION`、`tools/preview/sample.json`、`tools/test_widget.mjs`、`README.md`）**：
+  - 中／大尺寸「累計」卡片副標改顯示實際涵蓋範圍：Claude 與 Antigravity 顯示本機帳本的天數與起算日（例如 `54 天・8/28 起`，跨年顯示 `YY/M 起`，舊版 Mac 資料則從熱力圖推估或退回「本機帳本」），Codex 顯示「全帳號統計」；App 內明細「累計與紀錄」列同步顯示該涵蓋範圍。
+  - 「連續 N 天」正名為「連用 N 天」並移出「累計」卡片：大尺寸於半年熱力圖上方新增「半年紀錄」標題列，右側顯示 `連用 N 天・最長 M 天`；小尺寸底部與無額度頁尾同步改為 `連用 N 天`；調整大尺寸圖表高度（`chart(40)`）與間距確保窄螢幕不溢出，並重截同步全部 34 張 README 模擬圖。
+- **驗證**：`cd mac && go vet ./... && go test -race -count=1 ./...` 與 `bash mac/build.sh`／`bash mac/build.sh --check`、`node --check --input-type=module < "ios/AI Token 用量.js"`、`node tools/test_widget.mjs`（22/22）、`node tools/check_contracts.mjs`（6/6）與 `node tools/verify_preview.mjs --shots`（32 組環境檢查與 34 張模擬圖全數 `overs=0`）全數通過。
+
 ## 2026.12.1.3（App 總覽明細、快取過時與耗盡預警、全量模擬圖同步）
 
 - **Scriptable App 內跨家總覽與明細頁（`ios/AI Token 用量.js`、`VERSION`）**：

@@ -40,12 +40,12 @@ AI 代理會檢查環境、執行 `install.sh`、用 `doctor.sh` 驗證，再告
 | Script 名稱 | 頁面 | 適用工具 | 內容 |
 | --- | --- | --- | --- |
 | AI Token 用量 | 各家方案額度 | Claude / Codex / Antigravity | Claude、ChatGPT（Codex）、Antigravity 的 5 小時與每週額度並排，各自的重置時間 |
-| AI Token 用量・Codex | Codex 用量 | Codex | Codex 每天用了多少 token：近 30 天總量與前 30 天比較、最新一天、累計、連續天數、每日長條圖、半年熱力圖、單日最高、ChatGPT 的 5 小時與每週額度 |
+| AI Token 用量・Codex | Codex 用量 | Codex | Codex 每天用了多少 token：近 30 天總量與前 30 天比較、最新一天、累計與全帳號統計標示、每日長條圖、半年熱力圖（含連用／最長天數）、單日最高、ChatGPT 的 5 小時與每週額度 |
 | AI Token 用量・Codex 額度 | Codex 方案額度 | Codex | ChatGPT（Codex）5 小時與每週額度圓環儀表、即時倒數到重置、照目前速度重置前會用到多少與方案標籤 |
-| AI Token 用量・Antigravity | Antigravity 用量 | Antigravity | Antigravity 每天用了多少 token：近 30 天總量（含實際／快取明細）與前 30 天比較、今天、累計、連續天數、每日長條圖、半年熱力圖、單日最高、用得最多那一組的 5 小時與每週額度 |
+| AI Token 用量・Antigravity | Antigravity 用量 | Antigravity | Antigravity 每天用了多少 token：近 30 天總量（含實際／快取明細）與前 30 天比較、今天、累計與涵蓋期間（天數與起算日）、每日長條圖、半年熱力圖（含連用／最長天數）、單日最高、用得最多那一組的 5 小時與每週額度 |
 | AI Token 用量・Antigravity 額度 | Antigravity 方案額度 | Antigravity | Antigravity 主池（用得最多那一組模型）圓環儀表、即時倒數與速度推估，並在同一頁下方列出其餘模型組額度 |
 | AI Token 用量・Antigravity 費用 | Antigravity API 估價 | Antigravity | 照 Google Gemini API 牌價換算近 30 天值多少錢、是訂閱月費的幾倍、今天與本月、快取省下多少、各模型與各月份 |
-| AI Token 用量・Claude | 用量 | Claude Code | Claude Code 每天用了多少 token：近 30 天總量（含實際／快取明細）與前 30 天比較、今天、累計、連續天數、每日長條圖、半年熱力圖、單日最高、5 小時與每週額度 |
+| AI Token 用量・Claude | 用量 | Claude Code | Claude Code 每天用了多少 token：近 30 天總量（含實際／快取明細）與前 30 天比較、今天、累計與涵蓋期間（天數與起算日）、每日長條圖、半年熱力圖（含連用／最長天數）、單日最高、5 小時與每週額度 |
 | AI Token 用量・Claude 額度 | 方案額度 | Claude Code | 圓環儀表、即時倒數到重置、照目前速度重置前會用到多少 |
 | AI Token 用量・Claude 費用 | API 估價 | Claude Code | 照 API 牌價換算近 30 天值多少錢、是訂閱月費的幾倍、今天與本月、快取省下多少、各模型與各月份 |
 
@@ -59,7 +59,7 @@ AI 代理會檢查環境、執行 `install.sh`、用 `doctor.sh` 驗證，再告
 | :-: | :-: | :-: |
 | <img src="docs/images/widgets/1-usage-small.png" width="170" alt="Claude 用量・小"> | <img src="docs/images/widgets/1-usage-medium.png" width="340" alt="Claude 用量・中"> | <img src="docs/images/widgets/1-usage-large.png" width="340" alt="Claude 用量・大"> |
 
-Claude、Codex、Antigravity 三個用量頁版面相同，只有顏色不同：近 30 天總量（含快取）、今天或最新一天、累計與連續天數三格，下面是每日長條圖（大尺寸加半年熱力圖），
+Claude、Codex、Antigravity 三個用量頁版面相同，只有顏色不同：近 30 天總量（含快取）、今天或最新一天、累計與涵蓋期間（本機帳本顯示天數與起算日，Codex 標示「全帳號統計」）三格，下面是每日長條圖（大尺寸加「半年紀錄」標題列顯示連用／最長天數與半年熱力圖；小尺寸底部顯示累計與連用天數），
 最下面一行是單日最高與這一家方案的 5 小時、每週額度。長條用平方根高度，用量特別多的一天不會把其他天壓平。Claude 的熱力圖只看實際使用（不含快取）。
 
 iPhone 實機（中尺寸）：標題列右邊的 ↻ 表示整條標題列可以點，點了就在主畫面重新整理，不必打開 Scriptable（iOS 17 以上）。

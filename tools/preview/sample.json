@@ -187,6 +187,8 @@
   }
  ],
  "streak": 27,
+ "active_days": 54,
+ "since": "2026-08-28",
  "lifetime": 23846519204,
  "peak": 1340757198,
  "cost_usd": 3436.5,
@@ -1789,6 +1791,8 @@
   "peak": 38400000,
   "streak": 14,
   "best_streak": 18,
+  "active_days": 53,
+  "since": "2026-09-27",
   "models": [
    [
     "gemini-4-neon-xhigh",

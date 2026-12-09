@@ -479,3 +479,37 @@ func TestClaudeMonthsMatchesRowCosts(t *testing.T) {
 		t.Fatalf("CostUSD=%v Months=%+v, want 3.0", s.CostUSD, s.Costs.Months)
 	}
 }
+
+func TestCurrentStreakAndLedgerSpan(t *testing.T) {
+	now := time.Date(2026, 12, 9, 0, 10, 0, 0, time.Local)
+
+	// Active today + yesterday -> 2
+	if got := currentStreak(now, map[string]int64{"2026-12-09": 100, "2026-12-08": 200}); got != 2 {
+		t.Fatalf("active today+yesterday = %d, want 2", got)
+	}
+	// Inactive today + active yesterday + 2 days ago -> holds 2 after midnight
+	if got := currentStreak(now, map[string]int64{"2026-12-08": 200, "2026-12-07": 300}); got != 2 {
+		t.Fatalf("inactive today+active yesterday = %d, want 2", got)
+	}
+	// Inactive today + inactive yesterday + active 2 days ago -> 0
+	if got := currentStreak(now, map[string]int64{"2026-12-07": 300}); got != 0 {
+		t.Fatalf("inactive today+yesterday = %d, want 0", got)
+	}
+	// Empty map and zero-token entries -> 0 / 0 / ""
+	if got := currentStreak(now, map[string]int64{"2026-12-09": 0, "2026-12-08": 0}); got != 0 {
+		t.Fatalf("zero-token streak = %d, want 0", got)
+	}
+	if days, since := ledgerSpan(map[string]int64{"2026-12-09": 0}); days != 0 || since != "" {
+		t.Fatalf("zero-token ledgerSpan = (%d, %q), want (0, \"\")", days, since)
+	}
+	// Unordered multi-day map with a zero-token row counts only tok > 0 and picks earliest date
+	days, since := ledgerSpan(map[string]int64{
+		"2026-12-05": 0,
+		"2026-11-30": 500,
+		"2026-10-29": 100,
+		"2026-12-09": 300,
+	})
+	if days != 3 || since != "2026-10-29" {
+		t.Fatalf("ledgerSpan = (%d, %q), want (3, \"2026-10-29\")", days, since)
+	}
+}
