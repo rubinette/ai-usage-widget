@@ -82,8 +82,10 @@ func findCLI(home, name string) string {
 // ws is what Python's \s matches: ASCII and Unicode white space, including the narrow no-break space the CLI prints.
 const ws = `[\t-\r\x{1c}-\x{1f}\x{85}\p{Z}]`
 
+// Newer CLIs print the window's progress before the reset ("3% used · 1h 35m of 5h · resets ..."). That segment is
+// lazy (??) so it never swallows "· resets ..." when nothing sits in between.
 var (
-	usageLineRe = regexp.MustCompile(`^` + ws + `*Current (session|week \(([^)]+)\)): (\d+)% used(?: · resets (.+?)(?: \(([^)]+)\))?)?` + ws + `*$`)
+	usageLineRe = regexp.MustCompile(`^` + ws + `*Current (session|week \(([^)]+)\)): (\d+)% used(?: · .*?)??(?: · resets (.+?)(?: \(([^)]+)\))?)?` + ws + `*$`)
 	ampmSpaceRe = regexp.MustCompile(`\s+(am|pm)\b`)
 )
 

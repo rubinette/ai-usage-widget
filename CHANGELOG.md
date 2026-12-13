@@ -1,5 +1,10 @@
 # 更新紀錄
 
+## 2026.12.14（Mac 端：Claude 額度跟上新版 CLI 輸出）
+
+- **Claude 額度解析支援視窗進度欄位（`mac/limits.go`、`mac/limits_test.go`）**：Claude Code 2.1.346 的 `/usage` 在 `% used` 與 `· resets` 之間多印一段視窗進度（例：`Current session: 3% used · 1h 35m of 5h · resets Dec 14 at 3:40am (Asia/Taipei)`、`· day 2 of 7`），舊的比對規則因此一筆都讀不到，自 12/11 起 `export.log` 每次都寫 `plan_limits: no limits in /usage output`，手機額度頁顯示「這次沒讀到」。現在中間那段可有可無，舊格式照常解析；只改 Mac 端，iPhone 腳本與 `VERSION` 不變，更新請 `git pull` 後重跑 `bash install.sh`。
+- **驗證**：以 2.1.346 實際輸出寫的 `TestParseUsageWithWindowProgress` 修正前失敗（`want 3 limits, got 0`）、修正後通過，舊格式的 `TestParseUsageAndResetTime` 照常通過；把中間段改成貪婪比對時舊格式測試會失敗（`5 小時: want 2026-11-30T17:40+08:00, got <nil>`），確認測試抓得到。`cd mac && go test -race -count=1 ./...`、`bash mac/build.sh`／`bash mac/build.sh --check` 與 `node tools/check_contracts.mjs` 全數通過；本機重跑 `bash install.sh` 後背景匯出寫出 Claude 5 小時 4%、每週 1%，重置時間與 CLI 一致，`bash doctor.sh` 結束碼 0；`git diff --exit-code ios/ VERSION` 確認未改動 iPhone 腳本與版本號。
+
 ## 2026.12.9（釐清累計範圍與連用天數、跨午夜連用修正）
 
 - **Mac 端匯出帳本涵蓋範圍與跨午夜連用天數（`mac/summary.go`、`mac/antigravity.go`、`mac/export_test.go`、`mac/antigravity_test.go`）**：

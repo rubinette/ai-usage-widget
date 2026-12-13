@@ -71,6 +71,58 @@ func TestParseUsageAndResetTime(t *testing.T) {
 	assertReset("每週 BadText", "")
 }
 
+// Claude Code 2.1.346 prints how far into the window it is between "% used" and "· resets".
+func TestParseUsageWithWindowProgress(t *testing.T) {
+	taipei, err := time.LoadLocation("Asia/Taipei")
+	if err != nil {
+		t.Fatal(err)
+	}
+	origLocal := time.Local
+	time.Local = taipei
+	defer func() { time.Local = origLocal }()
+
+	now := time.Date(2026, 12, 14, 0, 16, 0, 0, taipei)
+	out := "" +
+		"You are currently using your subscription to power your Claude Code usage\n" +
+		"\n" +
+		"Current session: 3% used · 1h 35m of 5h · resets Dec 14 at 3:40am (Asia/Taipei)\n" +
+		"Current week (all models): 1% used · day 2 of 7 · resets Dec 20 at 12am (Asia/Taipei)\n" +
+		"Current week (Fable): 0% used · day 2 of 7\n" +
+		"\n" +
+		"What's contributing to your usage?\n" +
+		"Last 24h · 11 requests · 1 session\n" +
+		"  68%  Turn off MCP servers you don't use · 20k tokens per request\n"
+
+	type got struct {
+		label, resetsText, resets string
+		percent                   int
+	}
+	var gots []got
+	for _, x := range parseUsage(out, now) {
+		g := got{label: x.Label, percent: x.Percent}
+		if x.ResetsText != nil {
+			g.resetsText = *x.ResetsText
+		}
+		if x.Resets != nil {
+			g.resets = *x.Resets
+		}
+		gots = append(gots, g)
+	}
+	want := []got{
+		{"5 小時", "Dec 14 at 3:40am", "2026-12-14T03:40+08:00", 3},
+		{"每週", "Dec 20 at 12am", "2026-12-20T00:00+08:00", 1},
+		{"每週 Fable", "", "", 0},
+	}
+	if len(gots) != len(want) {
+		t.Fatalf("want %d limits, got %d: %+v", len(want), len(gots), gots)
+	}
+	for i := range want {
+		if gots[i] != want[i] {
+			t.Errorf("limit %d: want %+v, got %+v", i, want[i], gots[i])
+		}
+	}
+}
+
 func TestResetTimeJanBackwardRollover(t *testing.T) {
 	taipei, err := time.LoadLocation("Asia/Taipei")
 	if err != nil {
